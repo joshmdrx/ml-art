@@ -313,6 +313,28 @@ resource "aws_cloudwatch_event_target" "new_works_digest_kickoff_sqs" {
   })
 }
 
+# ─── T-093: daily expiry of unclaimed draft pages ───────────────────────────
+#
+# Takes down unclaimed T-086 draft pages whose 60-day preview link has
+# expired (core::drafts::expire_unclaimed). Same queue + Lambda as the
+# digest; 03:00 UTC so it's off the digest's hour.
+
+resource "aws_cloudwatch_event_rule" "drafts_expire_kickoff" {
+  name                = "${var.name_prefix}-drafts-expire-kickoff"
+  description         = "T-093 - daily takedown of expired unclaimed draft pages."
+  schedule_expression = "cron(0 3 * * ? *)" # 03:00 UTC daily
+}
+
+resource "aws_cloudwatch_event_target" "drafts_expire_kickoff_sqs" {
+  rule      = aws_cloudwatch_event_rule.drafts_expire_kickoff.name
+  target_id = "jobs-queue"
+  arn       = aws_sqs_queue.main.arn
+  input = jsonencode({
+    kind    = "drafts_expire_kickoff"
+    payload = {}
+  })
+}
+
 resource "aws_sqs_queue_policy" "events_send_to_jobs" {
   queue_url = aws_sqs_queue.main.url
   policy = jsonencode({
@@ -327,7 +349,10 @@ resource "aws_sqs_queue_policy" "events_send_to_jobs" {
       Resource = aws_sqs_queue.main.arn
       Condition = {
         ArnEquals = {
-          "aws:SourceArn" = aws_cloudwatch_event_rule.new_works_digest_kickoff.arn
+          "aws:SourceArn" = [
+            aws_cloudwatch_event_rule.new_works_digest_kickoff.arn,
+            aws_cloudwatch_event_rule.drafts_expire_kickoff.arn,
+          ]
         }
       }
     }]

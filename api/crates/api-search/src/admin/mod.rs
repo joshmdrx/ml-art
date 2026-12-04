@@ -16,5 +16,7 @@ pub mod artists;
 pub mod audit_log;
 pub mod drafts;
 pub mod images;
+pub mod moderation;
 pub mod orders;
+pub mod reports;
 pub mod stats;

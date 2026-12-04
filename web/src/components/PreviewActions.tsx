@@ -9,6 +9,8 @@
  * here; signed-in visitors claim via a server action, then land in the
  * studio. Expected refusals (account already has a page, link no
  * longer live) render inline rather than as a toast so they persist.
+ * T-093: claiming takes ownership of the page, so the visitor ticks the
+ * terms checkbox first; the version shown is recorded by the API.
  * Remove: destructive `useConfirm`, then the page re-renders as the
  * "link no longer works" state.
  */
@@ -19,6 +21,8 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
 import { claimPreviewAction, removePreviewAction } from "@/app/actions/preview";
+import { FieldError } from "@/components/ui/FieldError";
+import { TERMS_VERSION } from "@/lib/policies";
 import { toUserMessage } from "@/lib/reportError";
 
 const REFUSALS = {
@@ -26,6 +30,8 @@ const REFUSALS = {
     "The account you're signed in with already has a page on Wander, and each account can have one. Sign out and claim this with a different account (your gallery's own email works well), or reply to our email and we'll set it up for you.",
   admin: "Admin accounts can't claim pages. Use “Assign to account” on the drafts list instead.",
   gone: "This link no longer works. It may have expired or been replaced.",
+  terms_required: "Please read and accept the terms to claim the page.",
+  terms_changed: "Our terms changed while this page was open. Reload the page, review them and try again.",
 } as const;
 
 export function PreviewActions({
@@ -44,13 +50,20 @@ export function PreviewActions({
   const confirm = useConfirm();
   const [isPending, startTransition] = useTransition();
   const [problem, setProblem] = useState<string | null>(null);
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
+  const [termsError, setTermsError] = useState<string | null>(null);
   const returnTo = encodeURIComponent(`/preview/${token}`);
 
   function claim() {
     setProblem(null);
+    if (!acceptedTerms) {
+      setTermsError("Please read and accept the terms to claim the page.");
+      return;
+    }
+    setTermsError(null);
     startTransition(async () => {
       try {
-        const result = await claimPreviewAction(token);
+        const result = await claimPreviewAction(token, TERMS_VERSION);
         if (result.ok) {
           toast.success(`${name} is yours. It stays unpublished until you publish it.`);
           router.push("/studio");
@@ -99,6 +112,30 @@ export function PreviewActions({
 
   return (
     <div className="mt-5">
+      {signedIn && !isAdmin && (
+        <div className="mb-3">
+          <label className="flex items-start gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={acceptedTerms}
+              onChange={(e) => setAcceptedTerms(e.target.checked)}
+              className="mt-1"
+            />
+            <span>
+              I agree to Wander&apos;s{" "}
+              <Link href="/terms" target="_blank" className="underline">
+                terms of use
+              </Link>{" "}
+              and{" "}
+              <Link href="/content-policy" target="_blank" className="underline">
+                content policy
+              </Link>
+              , and I&apos;m authorised to manage this page for {name}.
+            </span>
+          </label>
+          <FieldError message={termsError} />
+        </div>
+      )}
       <div className="flex items-center gap-3 flex-wrap">
         {isAdmin ? (
           <p className="text-sm text-muted">

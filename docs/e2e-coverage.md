@@ -62,6 +62,22 @@ downgrade to 🚫 with the reason if you decide it's not worth it.
 | Inbound email reply appears in thread (T-054) | — | 🚫 needs local SMTP + Worker; deferred to smoke tier |
 | Unread inquiry badge on StudioSidebar (T-074) | [`49-unread-inquiry-badge-artist-signed-in`](../e2e/tests/49-unread-inquiry-badge-artist-signed-in.spec.ts) | ✅ uses the T-069 test-fixture seam (`POST /v1/testfixtures/inquiry`) |
 
+## Trust & safety + policies (T-093)
+
+| Feature | Spec | Status |
+|---|---|---|
+| Anonymous "Report" on an artwork: inline validation, copyright asks for name/email/good-faith, submit → toast | [`59-report-anonymous`](../e2e/tests/59-report-anonymous.spec.ts) | ✅ writes a `content_reports` row |
+| "Report" on an artist page | — | 🟡 same `ReportButton` as artworks (covered above); add an artist-page variant if the placement changes |
+| `/terms`, `/seller-terms`, `/content-policy` render with version dates; home footer links | [`60-policy-pages`](../e2e/tests/60-policy-pages.spec.ts) | ✅ |
+| Onboarding publish refused until the terms box is ticked | [`21-onboarding-signed-in`](../e2e/tests/21-onboarding-signed-in.spec.ts) | ✅ API side `onboarding_test` (400 without, 409 stale version) |
+| Preview claim needs the terms box (T-086 + T-093) | — | ⏳ fold into the T-086 claim spec below once it exists: claim without ticking → inline "accept the terms"; tick → lands in `/studio`. API side `drafts_test::claim_requires_terms_acceptance` |
+| Payouts: seller-agreement box before "Set up payouts" | — | ⏳ `/studio/settings/payouts` as a fresh artist: click without ticking → FieldError; ticked → Stripe redirect (needs Stripe — pair with the M-06 row). `seller_terms_accepted` hides the box once on file |
+| Studio "Made with AI" checkbox → artwork page "Made with: AI" row | — | ⏳ open `/studio?id=<seeded>`, tick, save → toast; artwork page shows the row. API side `trust_safety_test::made_with_ai_round_trips_to_public_detail` |
+| Admin `/admin/reports`: list, remove artwork, suspend owner, close as actioned / dismiss | — | ⏳ admin storage state + a report created via the anon spec. Assert: remove needs a note (FieldError), confirm → toast, artwork 404s publicly; Dismiss moves the row to the Dismissed tab. API side `trust_safety_test` |
+| Studio shows "Wander removed this artwork" notice; save refused | — | ⏳ needs an admin-removed fixture; API 409 covered in `trust_safety_test` |
+| Suspended account: signed-in pages treat them as signed out | — | 🚫 needs a second Clerk identity suspended mid-run; API 403 covered in `trust_safety_test::suspended_account_is_locked_out_and_page_paused` |
+| Unclaimed draft pages auto-deleted 60 days after their link is shared | — | 🚫 cron-driven (EventBridge `drafts-expire-kickoff`); covered by `trust_safety_test::expire_unclaimed_takes_down_only_expired_drafts` |
+
 ## Save + collections
 
 | Feature | Spec | Status |

@@ -16,6 +16,11 @@ import { revalidatePath } from "next/cache";
 import {
   adminArtistTransition,
   adminImageOverride,
+  adminRemoveArtwork,
+  adminRestoreArtwork,
+  adminSuspendUser,
+  adminUnsuspendUser,
+  resolveAdminReport,
   assignDraft,
   createAdminDraft,
   createDraftPreviewLink,
@@ -111,4 +116,44 @@ export async function assignDraftAction(
   const result = await assignDraft(id, email);
   if (result.ok) revalidatePath("/admin/drafts");
   return result;
+}
+
+// ── T-093 — trust & safety ──────────────────────────────────────────────
+
+function revalidateReports() {
+  revalidatePath("/admin/reports");
+  revalidatePath("/admin");
+}
+
+export async function resolveReportAction(
+  id: string,
+  status: "actioned" | "dismissed",
+  note: string,
+): Promise<void> {
+  await resolveAdminReport(id, status, note);
+  revalidateReports();
+}
+
+/** Archive + lock an artwork (copyright notice, not their work, breach). */
+export async function removeArtworkAction(id: string, reason: string): Promise<void> {
+  await adminRemoveArtwork(id, reason);
+  revalidateReports();
+  revalidatePath(`/artworks/${id}`);
+}
+
+export async function restoreArtworkAction(id: string): Promise<void> {
+  await adminRestoreArtwork(id);
+  revalidateReports();
+}
+
+/** Lock the account out of every signed-in action and pause its page. */
+export async function suspendUserAction(id: string, reason: string): Promise<void> {
+  await adminSuspendUser(id, reason);
+  revalidateReports();
+  revalidatePath("/admin/artists");
+}
+
+export async function unsuspendUserAction(id: string): Promise<void> {
+  await adminUnsuspendUser(id);
+  revalidateReports();
 }

@@ -17,6 +17,7 @@ pub mod onboarding;
 pub mod orders;
 pub mod preview;
 pub mod recommendations;
+pub mod reports;
 pub mod search;
 pub mod search_map;
 mod serde_helpers;
@@ -195,6 +196,12 @@ pub fn build_app(state: Arc<AppState>) -> Router {
             post(inquiries::create).layer(from_fn_with_state(limiters.clone(), inquiry_limit)),
         )
         .route("/v1/inquiries/verify/:token", get(inquiries::verify))
+        // T-093 — "Report this" (anyone, signed in or not). Same hourly
+        // per-caller budget as inquiries so it can't flood the queue.
+        .route(
+            "/v1/reports",
+            post(reports::create).layer(from_fn_with_state(limiters.clone(), inquiry_limit)),
+        )
         // T-054 — inbound-email webhook for email-stitched inquiry
         // threads. Unauthenticated (no user session); the Cloudflare
         // Email Worker authenticates with a shared-secret header. See
@@ -370,6 +377,29 @@ pub fn build_app(state: Arc<AppState>) -> Router {
             post(admin::drafts::takedown),
         )
         .route("/v1/admin/drafts/:id/assign", post(admin::drafts::assign))
+        // T-093 — trust & safety: report queue + artwork removal +
+        // account suspension.
+        .route("/v1/admin/reports", get(admin::reports::list))
+        .route(
+            "/v1/admin/reports/:id/resolve",
+            post(admin::reports::resolve),
+        )
+        .route(
+            "/v1/admin/artworks/:id/remove",
+            post(admin::moderation::remove_artwork),
+        )
+        .route(
+            "/v1/admin/artworks/:id/restore",
+            post(admin::moderation::restore_artwork),
+        )
+        .route(
+            "/v1/admin/users/:id/suspend",
+            post(admin::moderation::suspend_user),
+        )
+        .route(
+            "/v1/admin/users/:id/unsuspend",
+            post(admin::moderation::unsuspend_user),
+        )
         .route("/v1/preview/:token", get(preview::view))
         .route("/v1/preview/:token/claim", post(preview::claim))
         .route("/v1/preview/:token/remove", post(preview::remove));

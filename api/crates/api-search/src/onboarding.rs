@@ -12,6 +12,10 @@
 //! - `POST /v1/onboarding/complete` — flips `status` from `pending` to
 //!   `active`, which makes the artist visible on every public surface.
 //!   Idempotent on `active` so a re-submit doesn't error.
+//!   T-093: going live requires the current terms of use on file. The
+//!   body carries `{ "accept_terms_version": "…" }` from the wizard's
+//!   checkbox ([`AcceptPolicy`]); 400 if neither that nor an earlier
+//!   acceptance of the current version exists.
 //!
 //! What's intentionally NOT here (deferred to a later T-012 phase, once
 //! Inngest is wired):
@@ -20,8 +24,13 @@
 //!
 //! See `decisions.md` and TODO.md for the staged plan.
 
-use axum::{extract::State, http::StatusCode, Json};
-use ml_art_core::{db::Pool, error::ApiError};
+use axum::{extract::State, http::HeaderMap, http::StatusCode, Json};
+use ml_art_core::{
+    db::Pool,
+    error::ApiError,
+    events::extract_request_context,
+    policies::{self, Policy},
+};
 use serde::Deserialize;
 use std::sync::Arc;
 use uuid::Uuid;
@@ -151,18 +160,48 @@ pub async fn start(
     Ok((StatusCode::CREATED, Json(artist)))
 }
 
+/// T-093 — optional request body for endpoints that record a policy
+/// acceptance (onboarding complete, preview claim, Stripe onboarding).
+/// The version is the one shown next to the checkbox; see
+/// `ml_art_core::policies`.
+#[derive(Debug, Default, Deserialize)]
+pub struct AcceptPolicy {
+    #[serde(default)]
+    pub accept_terms_version: Option<String>,
+    #[serde(default)]
+    pub accept_seller_terms_version: Option<String>,
+}
+
 /// Flip the caller's artist `status` from `pending` → `active`. Returns
 /// 404 if the caller has no artist row at all. Idempotent when the
 /// artist is already `active` (returns the unchanged row, 200).
 pub async fn complete(
     State(state): State<Arc<AppState>>,
     AuthedUser(user): AuthedUser,
+    headers: HeaderMap,
+    body: Option<Json<AcceptPolicy>>,
 ) -> Result<Json<StudioArtist>, ApiError> {
     let previous_status: Option<String> =
         sqlx::query_scalar("SELECT status FROM artists WHERE user_id = $1 AND deleted_at IS NULL")
             .bind(user.id)
             .fetch_optional(&state.pool)
             .await?;
+
+    // T-093 — publishing a page means accepting the terms. Only gate the
+    // pending → active step; a re-submit on an active page stays a no-op.
+    if previous_status.as_deref() == Some("pending") {
+        let accepted = body
+            .as_ref()
+            .and_then(|b| b.accept_terms_version.as_deref());
+        policies::accept_or_require(
+            &state.pool,
+            user.id,
+            Policy::Terms,
+            accepted,
+            Some(extract_request_context(&headers)),
+        )
+        .await?;
+    }
 
     let updated: Option<StudioArtist> = sqlx::query_as(
         r#"

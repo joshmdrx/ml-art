@@ -199,6 +199,8 @@ export default async function Home() {
           <a href="/for-artists" className="hover:text-foreground">For Artists</a>
           <a href="/privacy" className="hover:text-foreground">Privacy</a>
           <a href="/terms" className="hover:text-foreground">Terms</a>
+          <a href="/seller-terms" className="hover:text-foreground">Seller terms</a>
+          <a href="/content-policy" className="hover:text-foreground">Content policy</a>
         </div>
       </footer>
     </>

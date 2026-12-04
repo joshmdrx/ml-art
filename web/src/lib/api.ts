@@ -206,6 +206,8 @@ export interface ArtworkFull {
   edition_size: number | null;
   /** T-090 — editions only: copies not yet sold (null for originals). */
   editions_remaining: number | null;
+  /** T-093 — the artist disclosed AI was used ("Made with AI" label). */
+  made_with_ai: boolean;
   artist: ArtworkArtist;
   images: ArtworkImage[];
 }
@@ -329,6 +331,10 @@ export interface StudioArtworkDetail extends StudioArtworkSummary {
   editions_sold_offline: number;
   /** T-090 — copies sold through Wander (read-only). */
   editions_sold_online: number;
+  /** T-093 — AI disclosure. */
+  made_with_ai: boolean;
+  /** T-093 — Wander removed this work after a report; it's locked. */
+  removed_by_admin: boolean;
 }
 
 export interface StudioImage {
@@ -465,6 +471,8 @@ export interface PatchArtworkBody {
   edition_size?: number | null;
   /** T-090 — editions only; copies sold outside Wander. */
   editions_sold_offline?: number;
+  /** T-093 — AI disclosure; omitted leaves it alone. */
+  made_with_ai?: boolean;
 }
 
 export interface SearchParams {
@@ -941,6 +949,8 @@ export interface PayoutStatus {
    * Null when not checked — use neutral copy.
    */
   details_due: boolean | null;
+  /** T-093 — the current seller agreement is on file. */
+  seller_terms_accepted: boolean;
 }
 
 /** M-06 — the artist's Stripe payout status. `null` on 401 / no artist. */
@@ -958,9 +968,14 @@ export async function getPayoutStatus(
 
 /** M-01/M-06 — start (or resume) Stripe Connect onboarding. Returns the
  * hosted-onboarding URL to redirect the artist to. */
-export async function getStripeOnboardingLink(): Promise<{ url: string }> {
+export async function getStripeOnboardingLink(
+  acceptSellerTermsVersion?: string,
+): Promise<{ url: string }> {
+  // T-093 — the seller agreement must be on file before Stripe onboarding.
   const res = await apiFetch("/v1/studio/stripe/onboarding-link", {
     method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ accept_seller_terms_version: acceptSellerTermsVersion }),
   });
   if (!res.ok) {
     const text = await res.text().catch(() => "");
@@ -1356,8 +1371,15 @@ export async function startOnboarding(
 
 /** `POST /v1/onboarding/complete` — flips `status: pending → active`.
  * Idempotent on already-active artists. */
-export async function completeOnboarding(): Promise<StudioArtist> {
-  const res = await apiFetch("/v1/onboarding/complete", { method: "POST" });
+export async function completeOnboarding(
+  acceptTermsVersion?: string,
+): Promise<StudioArtist> {
+  // T-093 — publishing a page requires the current terms on file.
+  const res = await apiFetch("/v1/onboarding/complete", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ accept_terms_version: acceptTermsVersion }),
+  });
   if (!res.ok) {
     const text = await res.text().catch(() => "");
     throw new Error(
@@ -1396,7 +1418,8 @@ export async function getStudioMe(
   init?: RequestInit
 ): Promise<StudioArtist | null> {
   const res = await apiFetch("/v1/studio/me", init);
-  if (res.status === 401 || res.status === 404) return null;
+  // T-093 — 403 = suspended account; treat it like signed out.
+  if (res.status === 401 || res.status === 403 || res.status === 404) return null;
   if (!res.ok) {
     const text = await res.text().catch(() => "");
     throw new Error(`studio/me ${res.status}: ${text || res.statusText}`);
@@ -1416,7 +1439,8 @@ export interface Me {
 }
 export async function getMe(init?: RequestInit): Promise<Me | null> {
   const res = await apiFetch("/v1/me", init);
-  if (res.status === 401 || res.status === 404) return null;
+  // T-093 — 403 = suspended account; treat it like signed out.
+  if (res.status === 401 || res.status === 403 || res.status === 404) return null;
   if (!res.ok) {
     const text = await res.text().catch(() => "");
     throw new Error(`me ${res.status}: ${text || res.statusText}`);
@@ -2457,20 +2481,42 @@ export async function getDraftPreview(
 
 export type ClaimPreviewResult =
   | { ok: true; slug: string }
-  | { ok: false; reason: "signed_out" | "admin" | "has_profile" | "gone" };
+  | {
+      ok: false;
+      reason:
+        | "signed_out"
+        | "admin"
+        | "has_profile"
+        | "gone"
+        // T-093 — terms not accepted / changed since the page loaded.
+        | "terms_required"
+        | "terms_changed";
+    };
 
 /** Claim a draft for the signed-in user. Expected refusals come back
  * as a result rather than a throw so the page can explain them. */
 export async function claimDraftPreview(
   token: string,
+  acceptTermsVersion: string,
 ): Promise<ClaimPreviewResult> {
   const res = await apiFetch(
     `/v1/preview/${encodeURIComponent(token)}/claim`,
-    { method: "POST" },
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ accept_terms_version: acceptTermsVersion }),
+    },
   );
   if (res.status === 401) return { ok: false, reason: "signed_out" };
   if (res.status === 403) return { ok: false, reason: "admin" };
-  if (res.status === 409) return { ok: false, reason: "has_profile" };
+  if (res.status === 400) return { ok: false, reason: "terms_required" };
+  if (res.status === 409) {
+    const text = await res.text().catch(() => "");
+    return {
+      ok: false,
+      reason: /terms of use have been updated/i.test(text) ? "terms_changed" : "has_profile",
+    };
+  }
   if (res.status === 404) return { ok: false, reason: "gone" };
   if (!res.ok) {
     const text = await res.text().catch(() => "");
@@ -2490,4 +2536,123 @@ export async function removeDraftPreview(token: string): Promise<void> {
   if (res.status === 404 || res.ok) return;
   const text = await res.text().catch(() => "");
   throw new Error(`preview remove ${res.status}: ${text || res.statusText}`);
+}
+
+// ── T-093 — trust & safety ──────────────────────────────────────────────
+
+export interface CreateReportBody {
+  target_kind: "artist" | "artwork";
+  target_id: string;
+  reason: string;
+  details: string;
+  reporter_name?: string;
+  reporter_email?: string;
+  good_faith_confirmed?: boolean;
+}
+
+/** `POST /v1/reports` — anyone may report. Validation problems come back
+ * as `{ ok: false, message }` so the dialog can show them inline. */
+export async function createReport(
+  body: CreateReportBody,
+): Promise<{ ok: true } | { ok: false; message: string }> {
+  const res = await apiFetch("/v1/reports", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (res.ok) return { ok: true };
+  const text = await res.text().catch(() => "");
+  if (res.status === 400) {
+    return { ok: false, message: problemDetail(text) ?? "Please check the form." };
+  }
+  if (res.status === 404) {
+    return { ok: false, message: "That page no longer exists." };
+  }
+  if (res.status === 429) {
+    return {
+      ok: false,
+      message: "You've sent several reports recently. Try again later, or email info@wander.gallery.",
+    };
+  }
+  throw new Error(`report ${res.status}: ${text || res.statusText}`);
+}
+
+export type ReportStatus = "open" | "actioned" | "dismissed";
+
+export interface AdminReportItem {
+  id: string;
+  target_kind: "artist" | "artwork";
+  target_id: string;
+  reason: string;
+  details: string;
+  reporter_name: string | null;
+  reporter_email: string | null;
+  good_faith_confirmed: boolean;
+  status: ReportStatus;
+  resolution_note: string | null;
+  resolved_at: string | null;
+  created_at: string;
+  target_label: string | null;
+  target_path: string | null;
+  artist_id: string | null;
+  artist_status: string | null;
+  artwork_status: string | null;
+  artwork_removed: boolean | null;
+  owner_user_id: string | null;
+  owner_email: string | null;
+  owner_suspended: boolean | null;
+}
+
+export async function listAdminReports(opts: {
+  status?: ReportStatus;
+  cursor?: string;
+}): Promise<{ items: AdminReportItem[]; next_cursor: string | null }> {
+  const qs = new URLSearchParams();
+  if (opts.status) qs.set("status", opts.status);
+  if (opts.cursor) qs.set("cursor", opts.cursor);
+  const q = qs.toString();
+  const res = await apiFetch(`/v1/admin/reports${q ? `?${q}` : ""}`);
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(`admin/reports ${res.status}: ${text || res.statusText}`);
+  }
+  return (await res.json()) as { items: AdminReportItem[]; next_cursor: string | null };
+}
+
+async function adminPost(path: string, body?: unknown): Promise<unknown> {
+  const res = await apiFetch(path, {
+    method: "POST",
+    ...(body === undefined
+      ? {}
+      : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(problemDetail(text) ?? `${path} ${res.status}: ${text || res.statusText}`);
+  }
+  return res.json();
+}
+
+export async function resolveAdminReport(
+  id: string,
+  status: "actioned" | "dismissed",
+  note: string,
+): Promise<void> {
+  await adminPost(`/v1/admin/reports/${encodeURIComponent(id)}/resolve`, { status, note });
+}
+
+export async function adminRemoveArtwork(id: string, reason: string): Promise<void> {
+  await adminPost(`/v1/admin/artworks/${encodeURIComponent(id)}/remove`, { reason });
+}
+
+export async function adminRestoreArtwork(id: string): Promise<void> {
+  await adminPost(`/v1/admin/artworks/${encodeURIComponent(id)}/restore`);
+}
+
+export async function adminSuspendUser(id: string, reason: string): Promise<void> {
+  await adminPost(`/v1/admin/users/${encodeURIComponent(id)}/suspend`, { reason });
+}
+
+export async function adminUnsuspendUser(id: string): Promise<void> {
+  await adminPost(`/v1/admin/users/${encodeURIComponent(id)}/unsuspend`);
 }

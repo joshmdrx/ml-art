@@ -7,6 +7,7 @@ import { ArtworkGrid } from "@/components/ArtworkGrid";
 import { ArtistLocationsMap } from "@/components/ArtistLocationsMap";
 import { BackToSearchLink } from "@/components/BackToSearchLink";
 import { FollowButton } from "@/components/FollowButton";
+import { ReportButton } from "@/components/ReportButton";
 import { AdminArtistBanner } from "@/components/admin/AdminArtistBanner";
 import { getArtist, getMe, listArtistSeries, type PublicSeries } from "@/lib/api";
 import { reportError } from "@/lib/reportError";
@@ -142,6 +143,12 @@ export default async function ArtistPage({
                   {data.follower_count === 1 ? "follower" : "followers"}
                 </p>
               )}
+              {/* T-093 — reporting mechanism (content policy). */}
+              <ReportButton
+                targetKind="artist"
+                targetId={artist.id}
+                targetLabel={artist.display_name}
+              />
             </div>
           </div>
 

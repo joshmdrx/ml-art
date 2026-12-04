@@ -167,6 +167,10 @@ pub struct ArtworkFull {
     /// Doesn't subtract copies on hold in someone's open checkout.
     #[serde(default)]
     pub editions_remaining: Option<i64>,
+    /// T-093 — the artist disclosed AI was used to make this work. The
+    /// artwork page shows a "Made with AI" label.
+    #[serde(default)]
+    pub made_with_ai: bool,
     pub artist: ArtworkArtist,
     pub images: Vec<ArtworkImage>,
 }

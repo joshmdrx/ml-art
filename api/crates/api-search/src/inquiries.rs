@@ -373,7 +373,7 @@ fn new_verification_token() -> String {
 
 /// Cheap structural check — not RFC 5322 validation. Just guards against
 /// "" / "abc" / spaces. Real verification happens on click anyway.
-fn looks_like_email(s: &str) -> bool {
+pub(crate) fn looks_like_email(s: &str) -> bool {
     let s = s.trim();
     if s.len() < 3 || s.len() > 254 {
         return false;

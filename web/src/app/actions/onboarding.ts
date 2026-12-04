@@ -29,8 +29,12 @@ export async function startOnboarding(
   return a;
 }
 
-export async function completeOnboarding(): Promise<StudioArtist> {
-  const a = await apiCompleteOnboarding();
+/** `acceptTermsVersion` — the terms version shown next to the publish
+ * checkbox (T-093); the API records the acceptance. */
+export async function completeOnboarding(
+  acceptTermsVersion: string,
+): Promise<StudioArtist> {
+  const a = await apiCompleteOnboarding(acceptTermsVersion);
   // Going pending → active makes the artist visible on every public
   // surface. Revalidate the slug-keyed pages so they re-render with
   // the new status.

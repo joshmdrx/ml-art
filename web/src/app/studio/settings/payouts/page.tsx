@@ -32,6 +32,8 @@ export default async function PayoutsPage() {
 
   const live = status?.charges_enabled ?? false;
   const started = status?.onboarding_started ?? false;
+  // T-093 — unknown status (API error) errs towards asking again.
+  const sellerTermsAccepted = status?.seller_terms_accepted ?? false;
 
   return (
     <div className="flex-1 px-6 py-8 lg:py-10 max-w-2xl">
@@ -57,7 +59,11 @@ export default async function PayoutsPage() {
               {status?.payouts_enabled === false &&
                 " Payouts to your bank are still being verified by Stripe."}
             </p>
-            <EnableSalesButton started={started} live={live} />
+            <EnableSalesButton
+              started={started}
+              live={live}
+              sellerTermsAccepted={sellerTermsAccepted}
+            />
           </>
         ) : started ? (
           <>
@@ -90,7 +96,11 @@ export default async function PayoutsPage() {
                 </p>
               </>
             )}
-            <EnableSalesButton started={started} live={live} />
+            <EnableSalesButton
+              started={started}
+              live={live}
+              sellerTermsAccepted={sellerTermsAccepted}
+            />
           </>
         ) : (
           <>
@@ -99,7 +109,11 @@ export default async function PayoutsPage() {
               You&apos;ll be taken to Stripe to add your bank details and
               verify your identity (about 5 minutes).
             </p>
-            <EnableSalesButton started={started} live={live} />
+            <EnableSalesButton
+              started={started}
+              live={live}
+              sellerTermsAccepted={sellerTermsAccepted}
+            />
           </>
         )}
       </section>

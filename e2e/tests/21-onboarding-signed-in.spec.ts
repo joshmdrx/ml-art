@@ -70,6 +70,10 @@ test("onboarding-signed-in: identity → publish", async ({
     page.getByRole("heading", { name: /Ready to publish/i })
   ).toBeVisible();
   await expect(page.getByText(displayName)).toBeVisible();
+  // T-093 — publish is refused until the terms box is ticked.
+  await page.getByRole("button", { name: /Publish profile/ }).click();
+  await expect(page.getByText(/accept the terms to publish/i)).toBeVisible();
+  await page.getByRole("checkbox", { name: /terms of use/i }).check();
   await page.getByRole("button", { name: /Publish profile/ }).click();
 
   // Redirect to the public profile.

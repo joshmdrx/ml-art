@@ -48,7 +48,7 @@ pub async fn detail(
             a.external_url, a.published_at,
             ar.id AS artist_id, ar.slug AS artist_slug,
             ar.display_name AS artist_name, ar.location AS artist_location,
-            a.edition_size,
+            a.edition_size, a.made_with_ai,
             CASE WHEN a.edition_size IS NULL THEN NULL ELSE GREATEST(
                 a.edition_size - a.editions_sold_offline
                 - (SELECT count(*) FROM orders o
@@ -77,7 +77,7 @@ pub async fn detail(
             a.external_url, a.published_at,
             ar.id AS artist_id, ar.slug AS artist_slug,
             ar.display_name AS artist_name, ar.location AS artist_location,
-            a.edition_size,
+            a.edition_size, a.made_with_ai,
             CASE WHEN a.edition_size IS NULL THEN NULL ELSE GREATEST(
                 a.edition_size - a.editions_sold_offline
                 - (SELECT count(*) FROM orders o
@@ -256,6 +256,7 @@ struct ArtworkRow {
     purchasable: bool,
     edition_size: Option<i32>,
     editions_remaining: Option<i64>,
+    made_with_ai: bool,
     artist_id: Uuid,
     artist_slug: String,
     artist_name: String,
@@ -279,6 +280,7 @@ impl ArtworkRow {
             published_at: self.published_at,
             purchasable: self.purchasable,
             edition_size: self.edition_size,
+            made_with_ai: self.made_with_ai,
             editions_remaining: self.editions_remaining,
             artist: ArtworkArtist {
                 id: self.artist_id,

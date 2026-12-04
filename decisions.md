@@ -1863,3 +1863,23 @@ Two distinct failures, only loosely related to the bill:
 **Why:** Josh's call after zero wave-1 replies. A page built from a venue's own show is the strongest single thing we can put in front of them, and the remove link keeps the downside small.
 
 **Reversibility:** High. Take down the drafts. Later waves go back to consent-first unless this works noticeably better.
+
+---
+
+## 2026-11-27 — Trust & safety baseline: policies, reporting, moderation, recorded acceptance (T-093)
+
+**Context:** Wander takes payments and a 15% commission, hosts artists' uploads (a user-to-user service under the Online Safety Act), and since 2026-11-26 builds example drafts from venues' public sites before they agree. The terms were a short plain-English page with no named operator, no removal right beyond "credible complaint", no seller obligations, no reporting route, no record of who accepted what, and no way to remove one artwork or lock an account.
+
+**Decided:**
+- **Policies:** rewrite `/terms` and add `/seller-terms` (seller agreement) and `/content-policy` (allowed content, nudity, AI labelling, reporting, copyright notice and response, repeat infringers, appeals, complaints, example pages). Each has a version (`lib/policies.ts` ↔ `core::policies`); operator is a sole trader (name + geographic address shown; company/VAT rows hidden until they exist).
+- **AI work:** allowed, must be labelled — `artworks.made_with_ai`, a studio checkbox, and a "Made with: AI" row on the artwork page. Undisclosed AI is a report reason.
+- **Reporting:** a "Report" link on every artist page and artwork → `content_reports` → admin email (`ContentReportNotifyAdmins`, reply-to the reporter) → `/admin/reports`. Rights reports (copyright, not-their-work, impersonation) require name, email and a good-faith statement; others can be anonymous. Rate-limited with the inquiry policy.
+- **Moderation:** admins can remove one artwork (archive + `removed_by_admin_at` lock; the studio refuses edits/republish until restored) and suspend an account (`users.suspended_at`; `authenticate` returns 403; its live page is paused). Admins can't be suspended. All audited.
+- **Recorded acceptance:** `policy_acceptances` (user, policy, version, IP/UA). Required at onboarding publish and preview claim (terms) and before Stripe onboarding (seller agreement). A stale version is a 409 so nobody accepts text they didn't see. Collectors get a sign-up notice only.
+- **Draft pages:** preview links now last 60 days (was 90); a daily job (`DraftsExpireKickoff`, EventBridge 03:00 UTC) takes down unclaimed drafts once their newest link has expired. Never-shared drafts are left alone.
+
+**Alternatives:** A third-party T&S/moderation vendor (overkill at this volume). Suspending through Clerk's API instead of our DB (would block sign-in entirely, but adds a Clerk dependency to admin actions and loses the "why" record). A separate `hidden_by_admin` visibility flag on artworks (touches ~30 public queries; archiving already hides everywhere). Requiring every collector to tick a box at sign-up (Clerk's hosted form makes it awkward; their exposure is low).
+
+**Why:** These are the cheapest controls that make the terms enforceable (named operator, recorded acceptance), keep the hosting defence (act on notice), meet the Online Safety Act's basics for a small low-risk service (reporting, complaints, terms that say how), and give an admin the levers the policies promise.
+
+**Reversibility:** High. Five additive migrations (0035–0039); routes and pages can be removed. The drafts expiry job only soft-deletes. Not legal advice: the text needs a solicitor's review before Stripe goes live, and the Ofcom illegal-content risk assessment, ICO fee and HMRC platform reporting are separate actions (TODO T-093).

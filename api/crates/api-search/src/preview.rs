@@ -22,11 +22,12 @@
 use crate::admin::drafts::{clear_editing_sessions, remove_draft, revoke_live_links};
 use crate::artist::{fetch_artist_row_by_id, load_profile, Profile, PREVIEW_ARTWORK_STATUSES};
 use crate::extractors::AuthedUser;
+use crate::onboarding::AcceptPolicy;
 use crate::studio::me::StudioArtist;
 use crate::AppState;
 use axum::{
     extract::{Path, State},
-    http::StatusCode,
+    http::{HeaderMap, StatusCode},
     Json,
 };
 use chrono::{DateTime, Utc};
@@ -34,7 +35,9 @@ use ml_art_core::{
     admin::{action, audit, target},
     db::Pool,
     error::ApiError,
+    events::extract_request_context,
     models::{ArtistFull, ArtistLocation, ArtworkSummary},
+    policies::{self, Policy},
     preview_token,
 };
 use serde::Serialize;
@@ -105,6 +108,8 @@ pub async fn claim(
     State(state): State<Arc<AppState>>,
     AuthedUser(user): AuthedUser,
     Path(token): Path<String>,
+    headers: HeaderMap,
+    body: Option<Json<AcceptPolicy>>,
 ) -> Result<Json<StudioArtist>, ApiError> {
     let (link_id, artist_id, _) = resolve_live(&state.pool, &token)
         .await?
@@ -129,6 +134,17 @@ pub async fn claim(
             "this account already has a profile on Wander; sign in with a different account to claim this page".into(),
         ));
     }
+
+    // T-093 — taking ownership of a page means accepting the terms.
+    policies::accept_or_require(
+        &state.pool,
+        user.id,
+        Policy::Terms,
+        body.as_ref()
+            .and_then(|b| b.accept_terms_version.as_deref()),
+        Some(extract_request_context(&headers)),
+    )
+    .await?;
 
     let mut tx = state.pool.begin().await?;
     // Re-check under a row lock so two concurrent claims can't both win.

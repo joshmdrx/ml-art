@@ -350,6 +350,8 @@ function ArtworkForm({
     String(detail?.editions_sold_offline ?? 0),
   );
   const soldOnline = detail?.editions_sold_online ?? 0;
+  // T-093 — AI disclosure (content policy: AI work is allowed, labelled).
+  const [madeWithAi, setMadeWithAi] = useState(detail?.made_with_ai ?? false);
   const [weightError, setWeightError] = useState<string | null>(null);
   const [editionError, setEditionError] = useState<string | null>(null);
 
@@ -462,6 +464,7 @@ function ArtworkForm({
     const dims = buildDimensions();
     return {
       ...(selling ?? {}),
+      made_with_ai: madeWithAi,
       // UK-only shipping for v1 — every listing ships from the UK.
       ships_from_country: "GB",
       title: title.trim() || null,
@@ -599,6 +602,8 @@ function ArtworkForm({
             edition_size: null,
             editions_sold_offline: 0,
             editions_sold_online: 0,
+            made_with_ai: false,
+            removed_by_admin: false,
           });
         } else {
           const updated = await patchArtwork(detail!.id, buildBody(parsedPrice, selling));
@@ -646,6 +651,18 @@ function ArtworkForm({
 
   return (
     <form onSubmit={onSubmit} className="mt-4 space-y-5">
+      {detail?.removed_by_admin && (
+        // T-093 — Wander removed this work after a report; saves 409.
+        <p role="alert" className="p-3 border border-border bg-background text-sm">
+          Wander removed this artwork after a report, so it can&apos;t be edited
+          or republished. You can still delete it. If you think this is a
+          mistake, email{" "}
+          <a href="mailto:info@wander.gallery" className="underline">
+            info@wander.gallery
+          </a>
+          .
+        </p>
+      )}
       {error && (
         <p role="alert" className="p-3 border border-border bg-background text-sm">
           {error}
@@ -825,6 +842,28 @@ function ArtworkForm({
           </select>
         </Field>
       </div>
+
+      {!isCreate && (
+        <label className="flex items-start gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={madeWithAi}
+            onChange={(e) => setMadeWithAi(e.target.checked)}
+            className="mt-1"
+          />
+          <span>
+            Made with AI
+            <span className="block text-xs text-muted">
+              Tick if AI generated or substantially shaped this work. It shows a
+              label on the artwork page. See the{" "}
+              <a href="/content-policy#ai" target="_blank" className="underline">
+                content policy
+              </a>
+              .
+            </span>
+          </span>
+        </label>
+      )}
 
       {!isCreate && (
         <fieldset className="space-y-4 border-t border-border pt-4">
