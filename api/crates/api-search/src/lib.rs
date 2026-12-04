@@ -401,6 +401,7 @@ pub fn build_app(state: Arc<AppState>) -> Router {
             post(admin::moderation::unsuspend_user),
         )
         .route("/v1/preview/:token", get(preview::view))
+        .route("/v1/preview/:token/artworks/:id", get(preview::artwork))
         .route("/v1/preview/:token/claim", post(preview::claim))
         .route("/v1/preview/:token/remove", post(preview::remove));
 
