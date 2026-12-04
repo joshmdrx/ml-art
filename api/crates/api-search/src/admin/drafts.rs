@@ -12,7 +12,8 @@
 //!   - `POST   /v1/admin/drafts`                   — create (consent note required)
 //!   - `POST   /v1/admin/drafts/:id/edit`          — start editing it in the studio
 //!   - `DELETE /v1/admin/drafts/editing`           — stop editing
-//!   - `POST   /v1/admin/drafts/:id/preview-link`  — mint a private link (90 days)
+//!   - `POST   /v1/admin/drafts/:id/preview-link`  — mint a private link (60 days;
+//!     an unclaimed draft is taken down when its link expires — `core::drafts`)
 //!   - `POST   /v1/admin/drafts/:id/takedown`      — remove an unclaimed draft
 //!   - `POST   /v1/admin/drafts/:id/assign`        — give the page to an
 //!     existing Wander account by email (no link needed; also fixes a
@@ -48,8 +49,9 @@ const MAX_DISPLAY_NAME_LEN: usize = 100;
 const MAX_LOCATION_LEN: usize = 200;
 const MAX_WEBSITE_LEN: usize = 500;
 const MAX_CONSENT_NOTE_LEN: usize = 500;
-/// Preview links expire after this many days (99-deferred.md spec).
-pub const PREVIEW_LINK_DAYS: i64 = 90;
+/// Preview links expire after this many days. 60 per the content policy
+/// (T-093; was 90). An expired, un-reshared draft is then taken down.
+pub const PREVIEW_LINK_DAYS: i64 = 60;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Wire shapes

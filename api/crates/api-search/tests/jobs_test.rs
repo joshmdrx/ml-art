@@ -374,3 +374,34 @@ async fn send_reply_forward_emails_artist_with_inquirer_reply_to(pool: PgPool) {
             .unwrap();
     assert!(sent_flag, "forward should stamp sent_at");
 }
+
+// T-093 — content-report admin alert.
+#[sqlx::test(migrator = "MIGRATOR", fixtures("seed"))]
+async fn content_report_notify_emails_admins_with_reporter_reply_to(pool: PgPool) {
+    let report_id: Uuid = sqlx::query_scalar(
+        r#"INSERT INTO content_reports
+             (target_kind, target_id, reason, details, reporter_name, reporter_email, good_faith_confirmed)
+           VALUES ('artwork', $1, 'copyright', 'My <photo> was copied.', 'Jo', 'jo@example.org', true)
+           RETURNING id"#,
+    )
+    .bind(Uuid::parse_str(BLUE_MORNING).unwrap())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+
+    let emails = EmailClient::for_tests();
+    let deps = email_deps(pool.clone(), emails.clone());
+    jobs::handle(JobEvent::ContentReportNotifyAdmins { report_id }, &deps)
+        .await
+        .expect("handler ok");
+
+    let sent = emails.captured();
+    assert_eq!(sent.len(), 1, "one admin in the seed");
+    assert_eq!(sent[0].to, "admin@example.com");
+    assert_eq!(sent[0].reply_to.as_deref(), Some("jo@example.org"));
+    assert!(sent[0].subject.starts_with("Report: Copyright"));
+    assert!(sent[0].body_html.contains("My &lt;photo&gt; was copied."));
+    assert!(sent[0]
+        .body_html
+        .contains("https://test.example.com/admin/reports"));
+}

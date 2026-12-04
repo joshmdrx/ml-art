@@ -8,6 +8,9 @@
  * `status: pending → active` and then redirects to the artist's
  * public portfolio.
  *
+ * T-093 — publishing requires ticking the terms checkbox; the version
+ * shown is sent with the call and recorded by the API.
+ *
  * If the artist is *already* active (e.g. they navigated here after
  * publishing once), we don't surface the Publish button — instead, a
  * "Go to studio" link.
@@ -17,6 +20,8 @@ import { useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { completeOnboarding } from "@/app/actions/onboarding";
+import { FieldError } from "@/components/ui/FieldError";
+import { TERMS_VERSION } from "@/lib/policies";
 import { toUserMessage } from "@/lib/reportError";
 import type { StudioArtist, StudioArtworkSummary, StudioLocation } from "@/lib/api";
 
@@ -29,14 +34,21 @@ interface Props {
 export function ReviewStep({ artist, artworks, locations }: Props) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
+  const [termsError, setTermsError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
   const alreadyActive = artist.status === "active";
 
   function onPublish() {
     setError(null);
+    if (!acceptedTerms) {
+      setTermsError("Please read and accept the terms to publish.");
+      return;
+    }
+    setTermsError(null);
     startTransition(async () => {
       try {
-        await completeOnboarding();
+        await completeOnboarding(TERMS_VERSION);
         // Redirect to the public profile so the artist sees their work
         // the way a visitor will.
         router.push(`/artists/${artist.slug}`);
@@ -96,6 +108,30 @@ export function ReviewStep({ artist, artworks, locations }: Props) {
           </Link>
         </div>
       ) : (
+        <>
+        <div>
+          <label className="flex items-start gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={acceptedTerms}
+              onChange={(e) => setAcceptedTerms(e.target.checked)}
+              className="mt-1"
+            />
+            <span>
+              I&apos;ve read and agree to the{" "}
+              <Link href="/terms" target="_blank" className="underline">
+                terms of use
+              </Link>{" "}
+              and{" "}
+              <Link href="/content-policy" target="_blank" className="underline">
+                content policy
+              </Link>
+              . I made the work I&apos;m publishing, or have the right to publish it,
+              and I&apos;ve labelled anything made with AI.
+            </span>
+          </label>
+          <FieldError message={termsError} />
+        </div>
         <div className="flex items-center justify-between pt-2">
           <Link
             href="/onboarding?step=locations"
@@ -112,6 +148,7 @@ export function ReviewStep({ artist, artworks, locations }: Props) {
             {isPending ? "Publishing…" : "Publish profile"}
           </button>
         </div>
+        </>
       )}
     </section>
   );

@@ -113,11 +113,80 @@ async fn complete_flips_pending_to_active(pool: PgPool) {
     )
     .await;
 
-    // Then complete onboarding.
-    let (status, bytes) = send_authed(app, "POST", "/v1/onboarding/complete", BOB, None).await;
-    assert_eq!(status, 200);
+    // Then complete onboarding, accepting the terms (T-093).
+    let (status, bytes) = send_authed(
+        app,
+        "POST",
+        "/v1/onboarding/complete",
+        BOB,
+        Some(&accept_terms(ml_art_core::policies::TERMS_VERSION)),
+    )
+    .await;
+    assert_eq!(status, 200, "{}", String::from_utf8_lossy(&bytes));
     let a: StudioArtist = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(a.status, "active");
+
+    // The acceptance is on record, with the version shown.
+    let version: String = sqlx::query_scalar(
+        "SELECT version FROM policy_acceptances
+         WHERE user_id = '77777777-7777-7777-7777-777777777777' AND policy = 'terms'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(version, ml_art_core::policies::TERMS_VERSION);
+}
+
+fn accept_terms(version: &str) -> String {
+    format!(r#"{{"accept_terms_version":"{version}"}}"#)
+}
+
+async fn start_bob(pool: &PgPool) {
+    let (status, _) = send_authed(
+        app_with_test_auth(pool.clone()),
+        "POST",
+        "/v1/onboarding/start",
+        BOB,
+        Some(r#"{"display_name": "Bob"}"#),
+    )
+    .await;
+    assert_eq!(status, 201);
+}
+
+#[sqlx::test(migrator = "MIGRATOR", fixtures("seed"))]
+async fn complete_without_terms_acceptance_is_400_and_stays_pending(pool: PgPool) {
+    start_bob(&pool).await;
+    let (status, bytes) = send_authed(
+        app_with_test_auth(pool.clone()),
+        "POST",
+        "/v1/onboarding/complete",
+        BOB,
+        None,
+    )
+    .await;
+    assert_eq!(status, 400);
+    assert!(String::from_utf8_lossy(&bytes).contains("terms of use"));
+    let s: String = sqlx::query_scalar(
+        "SELECT status FROM artists WHERE user_id = '77777777-7777-7777-7777-777777777777'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(s, "pending");
+}
+
+#[sqlx::test(migrator = "MIGRATOR", fixtures("seed"))]
+async fn complete_with_stale_terms_version_is_409(pool: PgPool) {
+    start_bob(&pool).await;
+    let (status, _) = send_authed(
+        app_with_test_auth(pool.clone()),
+        "POST",
+        "/v1/onboarding/complete",
+        BOB,
+        Some(&accept_terms("2020-01-01")),
+    )
+    .await;
+    assert_eq!(status, 409);
 }
 
 #[sqlx::test(migrator = "MIGRATOR", fixtures("seed"))]

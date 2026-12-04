@@ -10,14 +10,24 @@
 //! Gated like the rest of `/v1/studio/*`: a non-artist caller gets 404
 //! (never 403), so we don't leak who is or isn't an artist. When
 //! `STRIPE_SECRET_KEY` is unset the endpoint answers 503 at the entry.
+//!
+//! T-093: selling through Wander means accepting the seller agreement.
+//! The body carries `{ "accept_seller_terms_version": "…" }` from the
+//! checkbox next to the button; 400 until the current version is on file.
 
-use axum::{extract::State, Json};
-use ml_art_core::{error::ApiError, stripe::StripeClient};
+use axum::{extract::State, http::HeaderMap, Json};
+use ml_art_core::{
+    error::ApiError,
+    events::extract_request_context,
+    policies::{self, Policy},
+    stripe::StripeClient,
+};
 use serde::Serialize;
 use std::sync::Arc;
 use uuid::Uuid;
 
 use crate::extractors::AuthedUser;
+use crate::onboarding::AcceptPolicy;
 use crate::AppState;
 
 #[derive(Debug, Serialize)]
@@ -29,6 +39,8 @@ pub struct OnboardingLink {
 pub async fn onboarding_link(
     State(state): State<Arc<AppState>>,
     AuthedUser(user): AuthedUser,
+    headers: HeaderMap,
+    body: Option<Json<AcceptPolicy>>,
 ) -> Result<Json<OnboardingLink>, ApiError> {
     // Gate: no Stripe key configured ⇒ marketplace disabled (dev shortcut).
     let client = StripeClient::from_config(state.cfg.stripe_secret_key.as_deref())
@@ -48,6 +60,16 @@ pub async fn onboarding_link(
     .fetch_optional(&state.pool)
     .await?;
     let (artist_id, country, existing_account) = artist.ok_or(ApiError::NotFound)?;
+
+    policies::accept_or_require(
+        &state.pool,
+        user.id,
+        Policy::SellerTerms,
+        body.as_ref()
+            .and_then(|b| b.accept_seller_terms_version.as_deref()),
+        Some(extract_request_context(&headers)),
+    )
+    .await?;
 
     // Reuse the connected account if we've already made one; otherwise
     // create + persist. The Stripe-side idempotency key (keyed on the
@@ -102,6 +124,9 @@ pub struct PayoutStatus {
     /// wasn't checked (live, not started, Stripe unconfigured or erroring)
     /// — the page falls back to neutral copy.
     pub details_due: Option<bool>,
+    /// T-093 — the current seller agreement is on file. When false the
+    /// payouts page shows the acceptance checkbox next to the button.
+    pub seller_terms_accepted: bool,
 }
 
 pub async fn payout_status(
@@ -139,10 +164,14 @@ pub async fn payout_status(
         _ => None,
     };
 
+    let seller_terms_accepted =
+        policies::has_accepted_current(&state.pool, user.id, Policy::SellerTerms).await?;
+
     Ok(Json(PayoutStatus {
         onboarding_started: account_id.is_some(),
         charges_enabled,
         payouts_enabled,
         details_due,
+        seller_terms_accepted,
     }))
 }

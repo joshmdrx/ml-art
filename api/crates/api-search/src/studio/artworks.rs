@@ -105,6 +105,11 @@ pub struct StudioArtworkDetail {
     /// T-090 — copies sold through Wander (paid / shipped / delivered /
     /// disputed orders). Read-only; shown next to the offline count.
     pub editions_sold_online: i64,
+    /// T-093 — the artist's AI disclosure ("Made with AI" label).
+    pub made_with_ai: bool,
+    /// T-093 — Wander removed this artwork after a report. It's archived
+    /// and locked: the studio refuses edits until an admin restores it.
+    pub removed_by_admin: bool,
 }
 
 #[derive(Debug, Serialize, FromRow)]
@@ -325,6 +330,7 @@ pub async fn detail(
             a.created_at, a.updated_at, a.published_at,
             a.weight_grams, a.ships_from_country,
             a.edition_size, a.editions_sold_offline,
+            a.made_with_ai, a.removed_by_admin_at IS NOT NULL AS removed_by_admin,
             (SELECT count(*) FROM orders o
              WHERE o.artwork_id = a.id
                AND o.status IN ('paid', 'shipped', 'delivered', 'disputed')
@@ -443,6 +449,9 @@ pub struct PatchArtwork {
     /// T-090 — copies sold outside Wander. Editions only.
     #[serde(default)]
     pub editions_sold_offline: Option<i32>,
+    /// T-093 — AI disclosure. Absent leaves it unchanged.
+    #[serde(default)]
+    pub made_with_ai: Option<bool>,
 }
 
 /// Packed weight bounds for shipping (grams). 200 kg is a crate, not a
@@ -457,6 +466,23 @@ pub async fn patch(
     Json(body): Json<PatchArtwork>,
 ) -> Result<Json<StudioArtworkSummary>, ApiError> {
     let artist_id = current_artist_id(&state.pool, &user).await?;
+
+    // T-093 — an artwork Wander removed after a report stays archived
+    // until an admin restores it; the artist can delete it, not edit or
+    // republish it.
+    let removed: Option<bool> = sqlx::query_scalar(
+        "SELECT removed_by_admin_at IS NOT NULL FROM artworks
+         WHERE id = $1 AND artist_id = $2 AND deleted_at IS NULL",
+    )
+    .bind(id)
+    .bind(artist_id)
+    .fetch_optional(&state.pool)
+    .await?;
+    if removed == Some(true) {
+        return Err(ApiError::Conflict(
+            "Wander removed this artwork after a report, so it can't be edited or republished. Email info@wander.gallery if you think that's wrong.".into(),
+        ));
+    }
 
     if let Some(Some(t)) = &body.title {
         if t.trim().len() > MAX_TITLE_LEN {
@@ -591,6 +617,7 @@ pub async fn patch(
                 WHEN $28::boolean AND $29::int IS NULL THEN 0
                 ELSE COALESCE($30::int, editions_sold_offline)
             END,
+            made_with_ai    = COALESCE($31::boolean, made_with_ai),
             published_at    = CASE
                                   WHEN $21 = 'published' AND published_at IS NULL
                                   THEN now()
@@ -639,6 +666,7 @@ pub async fn patch(
     .bind(body.edition_size.is_some())
     .bind(body.edition_size.flatten())
     .bind(body.editions_sold_offline)
+    .bind(body.made_with_ai)
     .fetch_optional(&mut *tx)
     .await
     .map_err(edition_check_violation)?;
@@ -1086,6 +1114,8 @@ struct ArtworkDetailRow {
     edition_size: Option<i32>,
     editions_sold_offline: i32,
     editions_sold_online: i64,
+    made_with_ai: bool,
+    removed_by_admin: bool,
 }
 
 impl ArtworkDetailRow {
@@ -1119,6 +1149,8 @@ impl ArtworkDetailRow {
             edition_size: self.edition_size,
             editions_sold_offline: self.editions_sold_offline,
             editions_sold_online: self.editions_sold_online,
+            made_with_ai: self.made_with_ai,
+            removed_by_admin: self.removed_by_admin,
         }
     }
 }

@@ -164,7 +164,7 @@ modal, publish nudge, Buy-button visibility, mark-shipped, buyer orders).
 **Retry policy:** retry failed tests once; two failures = real bug,
 not flakiness.
 
-**Acceptance:** flows pass against the local stack in under 60s. Current: 53 specs (2 marketplace specs — buy-happy-path, admin-refund — skipped behind `STRIPE_E2E`, needing the live Stripe test-mode loop) + 3 setup fixtures (2026-07-10).
+**Acceptance:** flows pass against the local stack in under 60s. Current: 60 spec files (2026-11-27, latest: `59-report-anonymous`, `60-policy-pages` for T-093); 2 marketplace specs — buy-happy-path, admin-refund — skipped behind `STRIPE_E2E`, needing the live Stripe test-mode loop; + 3 setup fixtures.
 
 ### Tier 3 — Vitest units (web)
 

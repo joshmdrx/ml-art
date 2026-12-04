@@ -174,9 +174,13 @@ export async function deleteLocation(id: string): Promise<void> {
 // ── Marketplace (M-06) ──────────────────────────────────────────────
 
 /** Start (or resume) Stripe Connect onboarding; returns the hosted URL
- * for the client to redirect to. */
-export async function startPayoutOnboarding(): Promise<{ url: string }> {
-  return getStripeOnboardingLink();
+ * for the client to redirect to. T-093: pass the seller-agreement
+ * version from the checkbox the first time; once it's on file the API
+ * accepts calls without it. */
+export async function startPayoutOnboarding(
+  acceptSellerTermsVersion?: string,
+): Promise<{ url: string }> {
+  return getStripeOnboardingLink(acceptSellerTermsVersion);
 }
 
 /** Mark a paid order shipped. Revalidates the orders surfaces so the

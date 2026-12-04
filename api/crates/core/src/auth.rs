@@ -337,7 +337,8 @@ pub struct User {
 }
 
 /// Verify the Bearer token on a request and resolve it to a local `User`,
-/// creating the row on first sight. 401 for missing / invalid / expired.
+/// creating the row on first sight. 401 for missing / invalid / expired;
+/// 403 for a suspended account (T-093).
 ///
 /// Called directly from handlers rather than via `FromRequestParts` — the
 /// orphan rules for foreign-trait extractors against cross-crate state
@@ -412,14 +413,34 @@ async fn upsert_user(
     claims: &ClerkClaims,
 ) -> Result<User, ApiError> {
     // Fast path: already exists.
-    if let Some(u) = sqlx::query_as::<_, UserRow>(
-        r#"SELECT id, clerk_user_id, email, is_admin FROM users WHERE clerk_user_id = $1"#,
+    if let Some((u, suspended)) = sqlx::query_as::<_, (Uuid, String, String, bool, bool)>(
+        r#"
+        SELECT id, clerk_user_id, email, is_admin, suspended_at IS NOT NULL
+        FROM users WHERE clerk_user_id = $1
+        "#,
     )
     .bind(&claims.sub)
     .fetch_optional(pool)
     .await?
-    {
-        return Ok(u.into_user());
+    .map(|(id, clerk_user_id, email, is_admin, suspended)| {
+        (
+            User {
+                id,
+                clerk_user_id,
+                email,
+                is_admin,
+            },
+            suspended,
+        )
+    }) {
+        // T-093 — a suspended account is still a valid Clerk identity,
+        // but it can't act on Wander. 403 (not 401) so the web layer
+        // doesn't bounce it into a sign-in loop. A brand-new user can't
+        // be suspended, so the slow path below needs no check.
+        if suspended {
+            return Err(ApiError::Forbidden);
+        }
+        return Ok(u);
     }
 
     // Slow path: fetch email from Clerk and insert. Seed is_admin from

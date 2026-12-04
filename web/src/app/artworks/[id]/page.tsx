@@ -8,6 +8,7 @@ import { BackToSearchLink } from "@/components/BackToSearchLink";
 import { InquireButton } from "@/components/InquireButton";
 import { BuyButton } from "@/components/BuyButton";
 import { SaveButton } from "@/components/SaveButton";
+import { ReportButton } from "@/components/ReportButton";
 import { formatMedium } from "@/lib/medium";
 import {
   getArtwork,
@@ -115,6 +116,8 @@ export default async function ArtworkPage({ params }: { params: Params }) {
               })()}
               {dims && <Row label="Dimensions" value={dims} />}
               {edition && <Row label="Edition" value={edition} />}
+              {/* T-093 — the artist's AI disclosure (content policy). */}
+              {artwork.made_with_ai && <Row label="Made with" value="AI (disclosed by the artist)" />}
               <Row
                 label="Availability"
                 value={availabilityLabel}
@@ -152,6 +155,15 @@ export default async function ArtworkPage({ params }: { params: Params }) {
               >
                 Find visually similar →
               </Link>
+            </div>
+
+            {/* T-093 — reporting mechanism (content policy). */}
+            <div className="mt-6 text-right">
+              <ReportButton
+                targetKind="artwork"
+                targetId={artwork.id}
+                targetLabel={`${artwork.title ?? "Untitled"} by ${artwork.artist.display_name}`}
+              />
             </div>
           </aside>
         </article>

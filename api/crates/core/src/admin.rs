@@ -90,6 +90,12 @@ pub mod action {
     pub const DRAFT_PREVIEW_LINK: &str = "draft.preview_link";
     pub const DRAFT_TAKEDOWN: &str = "draft.takedown";
     pub const DRAFT_ASSIGN: &str = "draft.assign";
+    /// T-093 — trust & safety.
+    pub const REPORT_RESOLVE: &str = "report.resolve";
+    pub const ARTWORK_REMOVE: &str = "artwork.remove";
+    pub const ARTWORK_RESTORE: &str = "artwork.restore";
+    pub const USER_SUSPEND: &str = "user.suspend";
+    pub const USER_UNSUSPEND: &str = "user.unsuspend";
 }
 
 pub mod target {
@@ -98,4 +104,6 @@ pub mod target {
     pub const VENUE: &str = "venue";
     pub const USER: &str = "user";
     pub const ORDER: &str = "order";
+    pub const ARTWORK: &str = "artwork";
+    pub const REPORT: &str = "report";
 }

@@ -11,12 +11,29 @@ if the item was dropped, with a one-line reason.
 
 ## Now (active build)
 
+### `T-093` Trust & safety baseline — policies, reporting, moderation, recorded acceptance — built, not deployed
+
+Design + reasoning: `decisions.md` 2026-11-27.
+
+- ✅ Policy pages: `/terms` rewrite, `/seller-terms`, `/content-policy`; versions in `web/src/lib/policies.ts` ↔ `core::policies`; footer + sign-up notice
+- ✅ "Report" on artist pages + artworks → `content_reports` (0035) → admin email → `/admin/reports` (resolve, remove artwork, pause page, suspend owner)
+- ✅ Admin artwork remove/restore (0038 lock) + account suspend/unsuspend (0037; 403 on every authed call, page paused)
+- ✅ `policy_acceptances` (0036): terms at onboarding publish + preview claim; seller agreement before Stripe onboarding (`payout_status.seller_terms_accepted`)
+- ✅ AI disclosure: `artworks.made_with_ai` (0039), studio checkbox, artwork-page row
+- ✅ Draft pages: preview links 60 days (was 90); daily `DraftsExpireKickoff` (EventBridge 03:00 UTC) takes down expired unclaimed drafts
+- ✅ Operator details filled in `web/src/lib/policies.ts` (`BUSINESS`): sole trader, no company/VAT rows
+- ⏳ Prod rollout: apply 0035–0039 via psql → `terraform apply` (jobs module: drafts-expire rule + queue policy) → deploy api + jobs + web
+- ⏳ Existing wave-1 draft links were minted at 90 days; shorten to 60 (`UPDATE artist_preview_links SET expires_at = created_at + interval '60 days' WHERE revoked_at IS NULL AND claimed_at IS NULL`) if the content policy's 60-day promise should cover them
+- ⏳ Email existing artists about the new terms (the terms promise notice of material changes); legacy sellers are asked for the seller agreement on their next payouts visit
+- ⏳ Outside the code: solicitor review of the three pages; Ofcom illegal-content risk assessment (written record); ICO data protection fee; HMRC platform reporting once any seller passes 30 sales / ~€2k a year
+- Not covered: report rows don't link to the reporter's later appeals (email); no per-reporter abuse throttling beyond the hourly rate limit; suspended users see signed-out pages rather than a "suspended" explanation
+
 ### `T-092` Neon compute never scales to zero — crawlers ignoring robots.txt on `/search`
 
 Free plan runs out mid-month: 100 CU-h vs ~180 CU-h for 0.25 CU running 24/7. 2026-11-17→19: api Lambda busy in 88% of 5-min windows (~5k req/day, 98% from the web SSR), driven by `/search` crawls — 1,603 hits / 1,512 distinct URLs in 2 days despite `Disallow: /search`.
 
 - ✅ WAF `web_blocked_bots` += `serankingbacklinksbot`, `riverbot`, `awariobot` (~2.9k of the allowed requests)
-- ⏳ `terraform apply -target=module.web.aws_wafv2_regex_pattern_set.web_blocked_bots`
+- ✅ WAF applied 2026-11-21→26: blocked-bots list (+ `meta-externalagent`), `/search` requires `Sec-Fetch-Mode`, Meta-network spoofed-UA block; Neon upgraded to Launch (2026-11-21)
 - ⏳ Neon console: cap autoscaling at 0.25–0.5 CU (search bursts were scaling to 2 CU)
 - Not covered: scrapers with spoofed browser UAs (one US IP 1.2k hits, one UA IP 580). Options if they persist: per-IP rate limit scoped to `/search`, or cache the read-only API (`/v1/modifiers`, `/v1/neighborhoods`, `/v1/search/map/cities`) at CloudFront. With real traffic the DB won't idle anyway — the Neon paid plan is the real fix.
 

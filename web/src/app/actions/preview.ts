@@ -16,8 +16,9 @@ import {
 
 export async function claimPreviewAction(
   token: string,
+  acceptTermsVersion: string,
 ): Promise<ClaimPreviewResult> {
-  const result = await claimDraftPreview(token);
+  const result = await claimDraftPreview(token, acceptTermsVersion);
   if (result.ok) {
     revalidatePath("/studio", "layout");
   }

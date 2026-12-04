@@ -25,6 +25,14 @@ use serde_json::Value;
 use sqlx::PgPool;
 
 const ADMIN: &str = "test-user_test_admin";
+
+/// T-093 — claiming a page records acceptance of the current terms.
+fn accept_terms() -> String {
+    format!(
+        r#"{{"accept_terms_version":"{}"}}"#,
+        ml_art_core::policies::TERMS_VERSION
+    )
+}
 const ALICE: &str = "test-user_test_alice"; // artist already
 const BOB: &str = "test-user_test_bob"; // signed-in, no profile
 const BOB_USER_ID: &str = "77777777-7777-7777-7777-777777777777";
@@ -410,7 +418,7 @@ async fn claim_links_the_account_and_keeps_it_unpublished(pool: PgPool) {
         "POST",
         &format!("/v1/preview/{token}/claim"),
         BOB,
-        None,
+        Some(&accept_terms()),
     )
     .await;
     assert_eq!(status, 200, "{}", String::from_utf8_lossy(&bytes));
@@ -484,7 +492,7 @@ async fn claim_refuses_accounts_that_already_have_a_profile(pool: PgPool) {
         "POST",
         &format!("/v1/preview/{token}/claim"),
         ALICE,
-        None,
+        Some(&accept_terms()),
     )
     .await;
     assert_eq!(status, 409);
@@ -562,7 +570,7 @@ async fn admin_takedown_only_applies_to_unclaimed_drafts(pool: PgPool) {
         "POST",
         &format!("/v1/preview/{token}/claim"),
         BOB,
-        None,
+        Some(&accept_terms()),
     )
     .await;
     let (status, _) = send_authed(
@@ -601,7 +609,7 @@ async fn claim_as(pool: &PgPool, token: &str, bearer: &str) -> u16 {
         "POST",
         &format!("/v1/preview/{token}/claim"),
         bearer,
-        None,
+        Some(&accept_terms()),
     )
     .await
     .0
@@ -791,4 +799,28 @@ async fn assign_fixes_a_wrong_claim_until_the_page_is_published(pool: PgPool) {
     // Once the owner publishes, it's theirs for good.
     assert_eq!(set_status(&pool, TEST99, "active").await, 200);
     assert_eq!(assign(&pool, &id, "bob@example.com", ADMIN).await.0, 409);
+}
+
+// T-093 — claiming without accepting the terms is refused and leaves the
+// draft unclaimed.
+#[sqlx::test(migrator = "MIGRATOR", fixtures("seed"))]
+async fn claim_requires_terms_acceptance(pool: PgPool) {
+    let (id, _) = create_draft(&pool, "Bow Arts").await;
+    let token = mint_link(&pool, &id).await;
+    let (status, bytes) = send_authed(
+        app_with_test_auth(pool.clone()),
+        "POST",
+        &format!("/v1/preview/{token}/claim"),
+        BOB,
+        None,
+    )
+    .await;
+    assert_eq!(status, 400, "{}", String::from_utf8_lossy(&bytes));
+    let owner: Option<uuid::Uuid> =
+        sqlx::query_scalar("SELECT user_id FROM artists WHERE id = $1::uuid")
+            .bind(&id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert!(owner.is_none());
 }

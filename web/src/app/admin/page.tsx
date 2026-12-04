@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { TopNav } from "@/components/TopNav";
-import { listAdminArtists, listAdminImages } from "@/lib/api";
+import { listAdminArtists, listAdminImages, listAdminReports } from "@/lib/api";
 
 export const metadata: Metadata = {
   title: "Admin",
@@ -19,15 +19,17 @@ export default async function AdminIndexPage() {
   // Cheap fan-out for the queue counts. Each call is paginated at
   // 24; we only need the first page to detect non-empty, so the cost
   // is bounded.
-  const [pending, paused, rejectedImages] = await Promise.all([
+  const [pending, paused, rejectedImages, openReports] = await Promise.all([
     listAdminArtists({ status: "pending" }).catch(() => null),
     listAdminArtists({ status: "paused" }).catch(() => null),
     listAdminImages({ status: "rejected" }).catch(() => null),
+    listAdminReports({ status: "open" }).catch(() => null),
   ]);
 
   const pendingCount = pending?.items.length ?? 0;
   const pausedCount = paused?.items.length ?? 0;
   const rejectedImageCount = rejectedImages?.items.length ?? 0;
+  const openReportCount = openReports?.items.length ?? 0;
 
   return (
     <>
@@ -42,6 +44,13 @@ export default async function AdminIndexPage() {
         </header>
 
         <section className="grid sm:grid-cols-2 gap-4">
+          <AdminTile
+            href="/admin/reports"
+            title="Reports"
+            description="Copyright, impersonation and content reports from the Report link."
+            count={openReportCount}
+            countLabel="open"
+          />
           <AdminTile
             href="/admin/artists?status=pending"
             title="Artist applications"

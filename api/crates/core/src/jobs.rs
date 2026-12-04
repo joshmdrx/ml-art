@@ -140,6 +140,13 @@ pub enum JobEvent {
         order_id: Uuid,
         kind: OrderNotifyKind,
     },
+    /// T-093 — email every admin that a content report was filed, so a
+    /// copyright or illegal-content notice is seen the same day.
+    /// Enqueued by `POST /v1/reports`, keyed on the report id.
+    ContentReportNotifyAdmins { report_id: Uuid },
+    /// T-093 — daily: take down unclaimed draft pages whose preview link
+    /// has expired (60 days) and wasn't re-shared. Fired by EventBridge.
+    DraftsExpireKickoff {},
 }
 
 impl JobEvent {
@@ -163,6 +170,8 @@ impl JobEvent {
             JobEvent::UserProfileRefreshKickoff {} => "user_profile_refresh_kickoff",
             JobEvent::FxRatesRefresh {} => "fx_rates_refresh",
             JobEvent::OrderNotify { .. } => "order_notify",
+            JobEvent::ContentReportNotifyAdmins { .. } => "content_report_notify_admins",
+            JobEvent::DraftsExpireKickoff {} => "drafts_expire_kickoff",
         }
     }
 }
@@ -663,6 +672,16 @@ pub async fn handle(event: JobEvent, deps: &JobsDeps) -> Result<(), HandlerError
                 .await
                 .map_err(|e| HandlerError::Domain(format!("order_notify: {e}")))?;
         }
+        JobEvent::ContentReportNotifyAdmins { report_id } => {
+            report_handlers::notify_admins(deps, report_id)
+                .await
+                .map_err(|e| HandlerError::Domain(format!("content_report_notify: {e}")))?;
+        }
+        JobEvent::DraftsExpireKickoff {} => {
+            crate::drafts::expire_unclaimed(&deps.pool)
+                .await
+                .map_err(|e| HandlerError::Domain(format!("drafts_expire: {e}")))?;
+        }
     }
     Ok(())
 }
@@ -976,6 +995,79 @@ mod inquiry_handlers {
 // templates in `core::emails`. One `OrderNotify { order_id, kind }` job
 // per (recipient, reason). Missing recipient email (seeded demo artist
 // with no linked user) → log + succeed; no retry would help.
+
+mod report_handlers {
+    //! T-093 — content-report notification to admins.
+    use super::JobsDeps;
+    use crate::emails::templates;
+    use sqlx::FromRow;
+    use uuid::Uuid;
+
+    #[derive(FromRow)]
+    struct ReportCtx {
+        target_kind: String,
+        target_id: Uuid,
+        reason: String,
+        details: String,
+        reporter_name: Option<String>,
+        reporter_email: Option<String>,
+        target_label: Option<String>,
+    }
+
+    pub async fn notify_admins(deps: &JobsDeps, report_id: Uuid) -> anyhow::Result<()> {
+        let Some(r) = sqlx::query_as::<_, ReportCtx>(
+            r#"
+            SELECT r.target_kind, r.target_id, r.reason, r.details,
+                   r.reporter_name, r.reporter_email,
+                   CASE r.target_kind
+                     WHEN 'artist'  THEN (SELECT display_name FROM artists WHERE id = r.target_id)
+                     WHEN 'artwork' THEN (SELECT COALESCE(a.title, 'Untitled') || ' — ' || ar.display_name
+                                          FROM artworks a JOIN artists ar ON ar.id = a.artist_id
+                                          WHERE a.id = r.target_id)
+                   END AS target_label
+            FROM content_reports r
+            WHERE r.id = $1
+            "#,
+        )
+        .bind(report_id)
+        .fetch_optional(&deps.pool)
+        .await?
+        else {
+            tracing::warn!(%report_id, "content report vanished before notify");
+            return Ok(());
+        };
+
+        let admins: Vec<String> = sqlx::query_scalar(
+            "SELECT email FROM users WHERE is_admin AND suspended_at IS NULL ORDER BY created_at",
+        )
+        .fetch_all(&deps.pool)
+        .await?;
+        if admins.is_empty() {
+            tracing::warn!(%report_id, "no admins to notify about content report");
+            return Ok(());
+        }
+
+        let base = deps.web_base_url.trim_end_matches('/');
+        let queue_url = format!("{base}/admin/reports");
+        let (subject, body) = templates::content_report_admin(
+            &queue_url,
+            &r.target_kind,
+            r.target_id,
+            r.target_label.as_deref(),
+            &r.reason,
+            &r.details,
+            r.reporter_name.as_deref(),
+            r.reporter_email.as_deref(),
+        );
+        for to in &admins {
+            deps.emails
+                .send(to, &subject, &body, r.reporter_email.as_deref())
+                .await?;
+        }
+        tracing::info!(%report_id, admins = admins.len(), "content report admin email sent");
+        Ok(())
+    }
+}
 
 mod order_handlers {
     use super::{JobsDeps, OrderNotifyKind};

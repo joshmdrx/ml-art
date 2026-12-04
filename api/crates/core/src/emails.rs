@@ -612,6 +612,53 @@ pub mod templates {
         (subject, body)
     }
 
+    /// T-093 — admin alert: someone filed a content report. Reply-to is
+    /// the reporter (when they gave an email) so the admin can follow up
+    /// by replying. `queue_url` is the `/admin/reports` page.
+    #[allow(clippy::too_many_arguments)]
+    pub fn content_report_admin(
+        queue_url: &str,
+        target_kind: &str,
+        target_id: uuid::Uuid,
+        target_label: Option<&str>,
+        reason: &str,
+        details: &str,
+        reporter_name: Option<&str>,
+        reporter_email: Option<&str>,
+    ) -> (String, String) {
+        let reason_label = match reason {
+            "copyright" => "Copyright",
+            "not_their_work" => "Not the artist's work",
+            "impersonation" => "Impersonation",
+            "ai_undisclosed" => "Undisclosed AI",
+            "illegal" => "Illegal content",
+            "offensive" => "Offensive content",
+            _ => "Other",
+        };
+        let label = target_label.unwrap_or("(deleted)");
+        let subject = format!("Report: {reason_label} — {label}");
+        let reporter = match (reporter_name, reporter_email) {
+            (Some(n), Some(e)) => format!("{} &lt;{}&gt;", escape_html(n), escape_html(e)),
+            (Some(n), None) => escape_html(n),
+            (None, Some(e)) => escape_html(e),
+            (None, None) => "anonymous".to_string(),
+        };
+        let body = format!(
+            r#"<div style="font-family: -apple-system, system-ui, sans-serif; max-width: 560px; margin: 0 auto;">
+  <p><strong>{reason_label}</strong> report on {kind} <strong>{label}</strong> <span style="color:#666">({id})</span></p>
+  <p style="white-space: pre-wrap; border-left: 3px solid #ddd; padding-left: 12px;">{details}</p>
+  <p style="font-size: 13px; color: #666;">From: {reporter}</p>
+  <p><a href="{url}">Open the report queue</a></p>
+</div>"#,
+            kind = escape_html(target_kind),
+            label = escape_html(label),
+            id = target_id,
+            details = escape_html(details),
+            url = escape_html(queue_url),
+        );
+        (subject, body)
+    }
+
     /// T-052b — daily digest of new works from the artists this user
     /// follows. `groups` is already ordered the way it'll appear in
     /// the email (most-recently-published artist first, works within

@@ -114,6 +114,8 @@ setup("authenticate as a fresh onboarded artist", async ({ page }) => {
 
   // Review — publish.
   await page.waitForURL(/step=review/);
+  // T-093 — publishing requires accepting the terms.
+  await page.getByRole("checkbox", { name: /terms of use/i }).check();
   await page.getByRole("button", { name: /Publish profile/ }).click();
   await page.waitForURL(/\/artists\//, { timeout: 15_000 });
 
