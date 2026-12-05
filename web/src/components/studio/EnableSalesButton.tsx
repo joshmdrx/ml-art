@@ -13,6 +13,7 @@
 import Link from "next/link";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
+import { AgreementParty } from "@/components/AgreementParty";
 import { FieldError } from "@/components/ui/FieldError";
 import { SELLER_TERMS_VERSION } from "@/lib/policies";
 import { toUserMessage } from "@/lib/reportError";
@@ -84,6 +85,7 @@ export function EnableSalesButton({
             describing, packing and shipping work I sell.
           </span>
         </label>
+        <AgreementParty />
         <FieldError message={termsError} />
       </div>
     )}

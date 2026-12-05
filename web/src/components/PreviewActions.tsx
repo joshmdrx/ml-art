@@ -21,6 +21,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
 import { claimPreviewAction, removePreviewAction } from "@/app/actions/preview";
+import { AgreementParty } from "@/components/AgreementParty";
 import { FieldError } from "@/components/ui/FieldError";
 import { TERMS_VERSION } from "@/lib/policies";
 import { toUserMessage } from "@/lib/reportError";
@@ -133,6 +134,7 @@ export function PreviewActions({
               , and I&apos;m authorised to manage this page for {name}.
             </span>
           </label>
+          <AgreementParty />
           <FieldError message={termsError} />
         </div>
       )}

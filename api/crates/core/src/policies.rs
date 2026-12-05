@@ -21,9 +21,16 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 /// Current version of the Terms of use (`/terms`).
-pub const TERMS_VERSION: &str = "2026-11-27";
+pub const TERMS_VERSION: &str = "2026-12-05";
 /// Current version of the Seller agreement (`/seller-terms`).
 pub const SELLER_TERMS_VERSION: &str = "2026-11-27";
+
+/// Who the person is contracting with, stored as `context.operator` on
+/// every acceptance. The web shows the same text next to each checkbox
+/// (`web/src/lib/policies.ts` `OPERATOR`); the public policy pages don't
+/// carry it (decisions.md 2026-12-05). Keep the two identical.
+pub const OPERATOR: &str =
+    "Joshua Matthews, trading as Wander, 51 Eden Road, Beckenham BR3 4AS, United Kingdom";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Policy {
@@ -61,6 +68,7 @@ impl Policy {
 /// caller decides whether one is required via [`require_current`].
 ///
 /// 409 when `version` isn't the current one (the page was stale).
+/// [`OPERATOR`] is added to `context` so the record names both parties.
 pub async fn record(
     pool: &PgPool,
     user_id: Uuid,
@@ -74,6 +82,16 @@ pub async fn record(
             policy.label()
         )));
     }
+    let mut context = match context {
+        Some(serde_json::Value::Object(m)) => m,
+        Some(other) => {
+            let mut m = serde_json::Map::new();
+            m.insert("request".into(), other);
+            m
+        }
+        None => serde_json::Map::new(),
+    };
+    context.insert("operator".into(), OPERATOR.into());
     sqlx::query(
         r#"
         INSERT INTO policy_acceptances (user_id, policy, version, context)
@@ -84,7 +102,7 @@ pub async fn record(
     .bind(user_id)
     .bind(policy.as_str())
     .bind(version)
-    .bind(context)
+    .bind(serde_json::Value::Object(context))
     .execute(pool)
     .await?;
     Ok(())

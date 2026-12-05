@@ -1871,7 +1871,7 @@ Two distinct failures, only loosely related to the bill:
 **Context:** Wander takes payments and a 15% commission, hosts artists' uploads (a user-to-user service under the Online Safety Act), and since 2026-11-26 builds example drafts from venues' public sites before they agree. The terms were a short plain-English page with no named operator, no removal right beyond "credible complaint", no seller obligations, no reporting route, no record of who accepted what, and no way to remove one artwork or lock an account.
 
 **Decided:**
-- **Policies:** rewrite `/terms` and add `/seller-terms` (seller agreement) and `/content-policy` (allowed content, nudity, AI labelling, reporting, copyright notice and response, repeat infringers, appeals, complaints, example pages). Each has a version (`lib/policies.ts` ↔ `core::policies`); operator is a sole trader (name + geographic address shown; company/VAT rows hidden until they exist).
+- **Policies:** rewrite `/terms` and add `/seller-terms` (seller agreement) and `/content-policy` (allowed content, nudity, AI labelling, reporting, copyright notice and response, repeat infringers, appeals, complaints, example pages). Each has a version (`lib/policies.ts` ↔ `core::policies`); operator is a sole trader (company/VAT rows omitted until they exist; where the name and address appear: see 2026-12-05).
 - **AI work:** allowed, must be labelled — `artworks.made_with_ai`, a studio checkbox, and a "Made with: AI" row on the artwork page. Undisclosed AI is a report reason.
 - **Reporting:** a "Report" link on every artist page and artwork → `content_reports` → admin email (`ContentReportNotifyAdmins`, reply-to the reporter) → `/admin/reports`. Rights reports (copyright, not-their-work, impersonation) require name, email and a good-faith statement; others can be anonymous. Rate-limited with the inquiry policy.
 - **Moderation:** admins can remove one artwork (archive + `removed_by_admin_at` lock; the studio refuses edits/republish until restored) and suspend an account (`users.suspended_at`; `authenticate` returns 403; its live page is paused). Admins can't be suspended. All audited.
@@ -1883,3 +1883,19 @@ Two distinct failures, only loosely related to the bill:
 **Why:** These are the cheapest controls that make the terms enforceable (named operator, recorded acceptance), keep the hosting defence (act on notice), meet the Online Safety Act's basics for a small low-risk service (reporting, complaints, terms that say how), and give an admin the levers the policies promise.
 
 **Reversibility:** High. Five additive migrations (0035–0039); routes and pages can be removed. The drafts expiry job only soft-deletes. Not legal advice: the text needs a solicitor's review before Stripe goes live, and the Ofcom illegal-content risk assessment, ICO fee and HMRC platform reporting are separate actions (TODO T-093).
+
+---
+
+## 2026-12-05 — Operator name and address at acceptance, not on public pages (T-093)
+
+**Context:** The 2026-11-27 terms showed the operator's name and home address publicly on `/terms`. Wander is run by a sole trader, so that's a personal home address on a public, indexable page.
+
+**Decided:** `/terms` says Wander is run by a UK sole trader and gives the contact email. The full name and address appear next to every acceptance checkbox (publish, preview claim, payout setup — `AgreementParty`) and are stored as `context.operator` on each `policy_acceptances` row (`core::policies::OPERATOR`). Terms version bumped to 2026-12-05 (no acceptances existed under 2026-11-27).
+
+**Alternatives:** Keep the details on `/terms` (simplest compliance, but publishes a home address). Use a virtual business address on `/terms` (keeps full public disclosure without the home address; costs ~£5–20/month).
+
+**Why:** Josh's call: the people who actually contract with Wander (artists, sellers) see and record who they're contracting with, without the home address being public.
+
+**Risk:** UK e-commerce rules (E-Commerce Regulations 2002 reg. 6) expect a service's name and geographic address to be easily and permanently accessible to *all* users, including visitors and buyers who never tick a box. A virtual business address on `/terms` would close that gap. Revisit at the solicitor review.
+
+**Reversibility:** High. Put `OPERATOR` back on `/terms` and bump the version.
