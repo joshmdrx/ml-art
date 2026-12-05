@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { Metadata } from "next";
-import { BusinessDetails, PolicyPage } from "@/components/PolicyPage";
-import { BUSINESS, TERMS_VERSION } from "@/lib/policies";
+import { PolicyPage } from "@/components/PolicyPage";
+import { TERMS_VERSION } from "@/lib/policies";
 
 export const metadata: Metadata = {
   title: "Terms",
@@ -17,7 +17,8 @@ export const metadata: Metadata = {
  * `policy_acceptances`). Material changes: email users first (§ Changes).
  *
  * Plain-English drafting, not lawyer-reviewed yet — see decisions.md
- * 2026-11-27 and TODO T-093.
+ * 2026-11-27 and TODO T-093. Operator name/address are shown at
+ * acceptance (`AgreementParty`), not here — decisions.md 2026-12-05.
  */
 export default function TermsPage() {
   return (
@@ -29,10 +30,12 @@ export default function TermsPage() {
       <h2>Who we are</h2>
       <p>
         Wander (wander.gallery) is a place to discover independent artists and
-        galleries, mostly in the UK. These terms are an agreement between you
-        and us:
+        galleries, mostly in the UK. It&apos;s run by an independent sole
+        trader based in England, and these terms are an agreement between you
+        and us. Artists and sellers see the operator&apos;s full name and
+        address when they accept these terms. You can reach us any time at{" "}
+        <a href="mailto:info@wander.gallery">info@wander.gallery</a>.
       </p>
-      <BusinessDetails {...BUSINESS} />
       <p>
         By using Wander you agree to these terms, our{" "}
         <Link href="/content-policy">content policy</Link> and, if you sell

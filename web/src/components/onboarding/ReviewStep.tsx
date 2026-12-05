@@ -20,6 +20,7 @@ import { useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { completeOnboarding } from "@/app/actions/onboarding";
+import { AgreementParty } from "@/components/AgreementParty";
 import { FieldError } from "@/components/ui/FieldError";
 import { TERMS_VERSION } from "@/lib/policies";
 import { toUserMessage } from "@/lib/reportError";
@@ -130,6 +131,7 @@ export function ReviewStep({ artist, artworks, locations }: Props) {
               and I&apos;ve labelled anything made with AI.
             </span>
           </label>
+          <AgreementParty />
           <FieldError message={termsError} />
         </div>
         <div className="flex items-center justify-between pt-2">

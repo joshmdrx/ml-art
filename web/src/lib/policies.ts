@@ -9,7 +9,7 @@
  * effect (the terms promise that).
  */
 
-export const TERMS_VERSION = "2026-11-27";
+export const TERMS_VERSION = "2026-12-05";
 export const SELLER_TERMS_VERSION = "2026-11-27";
 export const CONTENT_POLICY_VERSION = "2026-11-27";
 
@@ -24,21 +24,15 @@ export function policyDate(version: string): string {
 }
 
 /**
- * The business behind Wander, as UK e-commerce rules require the terms
- * to state. Sole trader (no company or VAT number), so those rows are
- * omitted; add them here if that changes.
+ * Who artists and sellers contract with. Shown next to every acceptance
+ * checkbox (`AgreementParty`) and recorded by the API with each
+ * acceptance (`core::policies::OPERATOR` — keep the two identical).
+ * Deliberately NOT on the public policy pages (decisions.md 2026-12-05).
  */
-export const BUSINESS: {
-  legalName: string;
-  address: string;
-  companyNumber?: string;
-  vatNumber?: string;
-  email: string;
-} = {
-  legalName: "[operator name]",
+export const OPERATOR = {
+  name: "[operator name]",
   address: "[operator address]",
-  email: "info@wander.gallery",
-};
+} as const;
 
 export const REPORT_REASONS = [
   { value: "copyright", label: "Copyright — it's my work or I represent the owner" },

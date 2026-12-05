@@ -21,7 +21,8 @@ Design + reasoning: `decisions.md` 2026-11-27.
 - ✅ `policy_acceptances` (0036): terms at onboarding publish + preview claim; seller agreement before Stripe onboarding (`payout_status.seller_terms_accepted`)
 - ✅ AI disclosure: `artworks.made_with_ai` (0039), studio checkbox, artwork-page row
 - ✅ Draft pages: preview links 60 days (was 90); daily `DraftsExpireKickoff` (EventBridge 03:00 UTC) takes down expired unclaimed drafts
-- ✅ Operator details filled in `web/src/lib/policies.ts` (`BUSINESS`): sole trader, no company/VAT rows
+- ✅ Operator details (`OPERATOR` in `web/src/lib/policies.ts` + `core::policies`): shown at acceptance and recorded, not on `/terms` (decisions.md 2026-12-05)
+- ⏳ Consider a virtual business address so `/terms` can name the operator publicly (e-commerce disclosure); raise at solicitor review
 - ⏳ Prod rollout: apply 0035–0039 via psql → `terraform apply` (jobs module: drafts-expire rule + queue policy) → deploy api + jobs + web
 - ⏳ Existing wave-1 draft links were minted at 90 days; shorten to 60 (`UPDATE artist_preview_links SET expires_at = created_at + interval '60 days' WHERE revoked_at IS NULL AND claimed_at IS NULL`) if the content policy's 60-day promise should cover them
 - ⏳ Email existing artists about the new terms (the terms promise notice of material changes); legacy sellers are asked for the seller agreement on their next payouts visit
