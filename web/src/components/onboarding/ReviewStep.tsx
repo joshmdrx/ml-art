@@ -30,9 +30,11 @@ interface Props {
   artist: StudioArtist;
   artworks: StudioArtworkSummary[];
   locations: StudioLocation[];
+  /** Operator name + address for the agreement line (server-only env). */
+  operator: string | null;
 }
 
-export function ReviewStep({ artist, artworks, locations }: Props) {
+export function ReviewStep({ artist, artworks, locations, operator }: Props) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [acceptedTerms, setAcceptedTerms] = useState(false);
@@ -131,7 +133,7 @@ export function ReviewStep({ artist, artworks, locations }: Props) {
               and I&apos;ve labelled anything made with AI.
             </span>
           </label>
-          <AgreementParty />
+          <AgreementParty operator={operator} />
           <FieldError message={termsError} />
         </div>
         <div className="flex items-center justify-between pt-2">

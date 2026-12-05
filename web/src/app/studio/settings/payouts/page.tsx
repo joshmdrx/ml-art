@@ -5,6 +5,7 @@ import { auth } from "@clerk/nextjs/server";
 import { EnableSalesButton } from "@/components/studio/EnableSalesButton";
 import { getPayoutStatus } from "@/lib/api";
 import { reportError } from "@/lib/reportError";
+import { operatorDetails } from "@/lib/operator";
 
 export const metadata: Metadata = { title: "Payouts" };
 
@@ -63,6 +64,7 @@ export default async function PayoutsPage() {
               started={started}
               live={live}
               sellerTermsAccepted={sellerTermsAccepted}
+              operator={operatorDetails()}
             />
           </>
         ) : started ? (
@@ -100,6 +102,7 @@ export default async function PayoutsPage() {
               started={started}
               live={live}
               sellerTermsAccepted={sellerTermsAccepted}
+              operator={operatorDetails()}
             />
           </>
         ) : (
@@ -113,6 +116,7 @@ export default async function PayoutsPage() {
               started={started}
               live={live}
               sellerTermsAccepted={sellerTermsAccepted}
+              operator={operatorDetails()}
             />
           </>
         )}

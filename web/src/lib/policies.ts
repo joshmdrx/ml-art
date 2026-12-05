@@ -23,17 +23,6 @@ export function policyDate(version: string): string {
   });
 }
 
-/**
- * Who artists and sellers contract with. Shown next to every acceptance
- * checkbox (`AgreementParty`) and recorded by the API with each
- * acceptance (`core::policies::OPERATOR` — keep the two identical).
- * Deliberately NOT on the public policy pages (decisions.md 2026-12-05).
- */
-export const OPERATOR = {
-  name: "Joshua Matthews, trading as Wander",
-  address: "51 Eden Road, Beckenham BR3 4AS, United Kingdom",
-} as const;
-
 export const REPORT_REASONS = [
   { value: "copyright", label: "Copyright — it's my work or I represent the owner" },
   { value: "not_their_work", label: "It isn't this artist's work" },

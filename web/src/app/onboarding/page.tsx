@@ -18,6 +18,7 @@ import {
   listStudioLocations,
 } from "@/lib/api";
 import { reportError } from "@/lib/reportError";
+import { operatorDetails } from "@/lib/operator";
 
 export const metadata: Metadata = {
   title: "Onboarding",
@@ -147,6 +148,7 @@ export default async function OnboardingPage({
         artist={artist}
         artworks={list?.items ?? []}
         locations={locs ?? []}
+        operator={operatorDetails()}
       />
     </Shell>
   );

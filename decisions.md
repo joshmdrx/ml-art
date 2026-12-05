@@ -1890,7 +1890,7 @@ Two distinct failures, only loosely related to the bill:
 
 **Context:** The 2026-11-27 terms showed the operator's name and home address publicly on `/terms`. Wander is run by a sole trader, so that's a personal home address on a public, indexable page.
 
-**Decided:** `/terms` says Wander is run by a UK sole trader and gives the contact email. The full name and address appear next to every acceptance checkbox (publish, preview claim, payout setup — `AgreementParty`) and are stored as `context.operator` on each `policy_acceptances` row (`core::policies::OPERATOR`). Terms version bumped to 2026-12-05 (no acceptances existed under 2026-11-27).
+**Decided:** `/terms` says Wander is run by a UK sole trader and gives the contact email. The full name and address appear next to every acceptance checkbox (publish, preview claim, payout setup — `AgreementParty`) and are stored as `context.operator` on each `policy_acceptances` row. The value lives only in SSM (`/ml-art-prod/operator_details`): the API loads it at startup and the web deploy syncs it to the server Lambda, so it's not in the public repo or the client JS. Terms version bumped to 2026-12-05 (no acceptances existed under 2026-11-27).
 
 **Alternatives:** Keep the details on `/terms` (simplest compliance, but publishes a home address). Use a virtual business address on `/terms` (keeps full public disclosure without the home address; costs ~£5–20/month).
 
@@ -1898,4 +1898,4 @@ Two distinct failures, only loosely related to the bill:
 
 **Risk:** UK e-commerce rules (E-Commerce Regulations 2002 reg. 6) expect a service's name and geographic address to be easily and permanently accessible to *all* users, including visitors and buyers who never tick a box. A virtual business address on `/terms` would close that gap. Revisit at the solicitor review.
 
-**Reversibility:** High. Put `OPERATOR` back on `/terms` and bump the version.
+**Reversibility:** High. Render `operatorDetails()` on `/terms` and bump the version.

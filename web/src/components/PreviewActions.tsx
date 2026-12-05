@@ -40,12 +40,15 @@ export function PreviewActions({
   name,
   signedIn,
   isAdmin,
+  operator,
 }: {
   token: string;
   name: string;
   signedIn: boolean;
   /** Admins check links before sending; never offer them Claim. */
   isAdmin: boolean;
+  /** Operator name + address for the agreement line (server-only env). */
+  operator: string | null;
 }) {
   const router = useRouter();
   const confirm = useConfirm();
@@ -134,7 +137,7 @@ export function PreviewActions({
               , and I&apos;m authorised to manage this page for {name}.
             </span>
           </label>
-          <AgreementParty />
+          <AgreementParty operator={operator} />
           <FieldError message={termsError} />
         </div>
       )}
