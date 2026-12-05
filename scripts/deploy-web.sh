@@ -120,12 +120,17 @@ echo "▶ syncing server-side secrets from SSM → web Lambda env"
 # OpenNext 4.0's copyTracedFiles step (see next.config.ts for the
 # rationale). Web errors are caught via CloudWatch + CloudFront 5xx
 # alarms until OpenNext upstream fixes the interaction.
-export CLERK_SECRET ANON_COOKIE_SECRET
+export CLERK_SECRET ANON_COOKIE_SECRET OPERATOR_DETAILS
 CLERK_SECRET=$(aws --profile "$PROFILE" --region "$REGION" ssm get-parameter \
   --name "/ml-art-prod/clerk_secret_key" --with-decryption \
   --query 'Parameter.Value' --output text)
 ANON_COOKIE_SECRET=$(aws --profile "$PROFILE" --region "$REGION" ssm get-parameter \
   --name "/ml-art-prod/anon_cookie_secret" --with-decryption \
+  --query 'Parameter.Value' --output text)
+# T-093 — operator name + address for the agreement line under the
+# terms checkboxes; kept out of the public repo and client JS.
+OPERATOR_DETAILS=$(aws --profile "$PROFILE" --region "$REGION" ssm get-parameter \
+  --name "/ml-art-prod/operator_details" --with-decryption \
   --query 'Parameter.Value' --output text)
 
 # Merge our additions on top of TF-managed env (CONFIG_PARAMETER_PATH,
@@ -138,6 +143,7 @@ import json, sys, os
 env = json.load(sys.stdin) or {}
 env['CLERK_SECRET_KEY'] = os.environ['CLERK_SECRET']
 env['ANON_COOKIE_SECRET'] = os.environ['ANON_COOKIE_SECRET']
+env['OPERATOR_DETAILS'] = os.environ['OPERATOR_DETAILS']
 print(json.dumps({'Variables': env}))
 ")
 

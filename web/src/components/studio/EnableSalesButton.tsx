@@ -23,11 +23,14 @@ export function EnableSalesButton({
   started,
   live,
   sellerTermsAccepted,
+  operator,
 }: {
   started: boolean;
   live: boolean;
   /** T-093 — from `PayoutStatus.seller_terms_accepted`. */
   sellerTermsAccepted: boolean;
+  /** Operator name + address for the agreement line (server-only env). */
+  operator: string | null;
 }) {
   const [isPending, startTransition] = useTransition();
   const [accepted, setAccepted] = useState(false);
@@ -85,7 +88,7 @@ export function EnableSalesButton({
             describing, packing and shipping work I sell.
           </span>
         </label>
-        <AgreementParty />
+        <AgreementParty operator={operator} />
         <FieldError message={termsError} />
       </div>
     )}

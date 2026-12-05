@@ -136,7 +136,7 @@ async fn complete_flips_pending_to_active(pool: PgPool) {
     .await
     .unwrap();
     assert_eq!(version, ml_art_core::policies::TERMS_VERSION);
-    assert_eq!(operator.as_deref(), Some(ml_art_core::policies::OPERATOR));
+    assert_eq!(operator, ml_art_core::policies::operator());
 }
 
 fn accept_terms(version: &str) -> String {

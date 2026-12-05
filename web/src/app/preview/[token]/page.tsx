@@ -8,6 +8,7 @@ import { ArtistLocationsMap } from "@/components/ArtistLocationsMap";
 import { getDraftPreview, getMe, type ArtworkSummary } from "@/lib/api";
 import { formatPrice } from "@/lib/format";
 import { reportError } from "@/lib/reportError";
+import { operatorDetails } from "@/lib/operator";
 
 /**
  * T-086 — `/preview/[token]`: a private example page Wander built for
@@ -86,6 +87,9 @@ export default async function PreviewPage({ params }: { params: Params }) {
             name={artist.display_name}
             signedIn={Boolean(session.userId)}
             isAdmin={Boolean(me?.is_admin)}
+            // Only signed-in visitors see the terms checkbox, so only
+            // they get the operator details in the payload.
+            operator={session.userId ? operatorDetails() : null}
           />
         </section>
 

@@ -25,12 +25,18 @@ pub const TERMS_VERSION: &str = "2026-12-05";
 /// Current version of the Seller agreement (`/seller-terms`).
 pub const SELLER_TERMS_VERSION: &str = "2026-11-27";
 
-/// Who the person is contracting with, stored as `context.operator` on
-/// every acceptance. The web shows the same text next to each checkbox
-/// (`web/src/lib/policies.ts` `OPERATOR`); the public policy pages don't
-/// carry it (decisions.md 2026-12-05). Keep the two identical.
-pub const OPERATOR: &str =
-    "[operator details removed]";
+/// Who the person is contracting with (operator name + geographic
+/// address), stored as `context.operator` on every acceptance. Read from
+/// `OPERATOR_DETAILS`, which `config::bootstrap_ssm` loads from
+/// `/ml-art-prod/operator_details`; the web reads the same value for the
+/// line next to each checkbox. Kept out of the repo so the address isn't
+/// public (decisions.md 2026-12-05). `None` when unset (local dev, tests).
+pub fn operator() -> Option<String> {
+    std::env::var("OPERATOR_DETAILS")
+        .ok()
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty())
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Policy {
@@ -68,7 +74,7 @@ impl Policy {
 /// caller decides whether one is required via [`require_current`].
 ///
 /// 409 when `version` isn't the current one (the page was stale).
-/// [`OPERATOR`] is added to `context` so the record names both parties.
+/// [`operator`] is added to `context` so the record names both parties.
 pub async fn record(
     pool: &PgPool,
     user_id: Uuid,
@@ -91,7 +97,9 @@ pub async fn record(
         }
         None => serde_json::Map::new(),
     };
-    context.insert("operator".into(), OPERATOR.into());
+    if let Some(op) = operator() {
+        context.insert("operator".into(), op.into());
+    }
     sqlx::query(
         r#"
         INSERT INTO policy_acceptances (user_id, policy, version, context)
