@@ -362,6 +362,11 @@ resource "aws_wafv2_regex_pattern_set" "web_blocked_bots" {
   regular_expression {
     regex_string = "meta-externalagent"
   }
+  # T-092 (2026-12-06): ElevenLabs' crawler — ~1.9k artwork-page loads
+  # in three days from 52 IPs, no Fetch Metadata.
+  regular_expression {
+    regex_string = "elevenlabscrawler"
+  }
 }
 
 # HTTP-library user-agents. The web tier serves browsers; scripted
@@ -409,6 +414,38 @@ resource "aws_wafv2_regex_pattern_set" "meta_declared_agents" {
 
   regular_expression {
     regex_string = "facebookexternalhit|facebot|facebookcatalog|meta-externalfetcher|whatsapp"
+  }
+}
+
+# Crawlers + link-preview fetchers we WANT on the content pages, matched
+# against the lowercased UA. They don't send Fetch Metadata, so
+# PagesRequireFetchMetadata (below) exempts them. A UA is trivially
+# spoofed, so this is a cost filter, not authentication: the scraper it
+# targets (T-092, 2026-12) rotates ordinary Chrome/Safari UAs.
+# Search engines, AI *search* / user-initiated fetchers (they send
+# visitors), and link previews for the places artists share links.
+# Each regex must stay under WAF's 200-character limit.
+resource "aws_wafv2_regex_pattern_set" "web_declared_crawlers" {
+  provider = aws.us_east_1
+
+  name        = "${var.name_prefix}-web-declared-crawlers"
+  description = "Search engines and link-preview bots exempt from the page Fetch Metadata rule - T-092, 2026-12"
+  scope       = "CLOUDFRONT"
+
+  # Search engines.
+  regular_expression {
+    regex_string = "googlebot|google-inspectiontool|googleother|storebot-google|adsbot-google|feedfetcher-google|google-read-aloud|bingbot|bingpreview|msnbot|duckduckbot|applebot|yandexbot"
+  }
+  # AI search + user-initiated fetches (not training crawlers).
+  regular_expression {
+    regex_string = "oai-searchbot|chatgpt-user|claude-searchbot|claude-user|perplexitybot|perplexity-user|duckassistbot"
+  }
+  # Link previews.
+  regular_expression {
+    regex_string = "facebookexternalhit|facebot|meta-externalfetcher|whatsapp|twitterbot|linkedinbot|slackbot|slack-imgproxy|discordbot|telegrambot|pinterest|redditbot|skypeuripreview|microsoftpreview"
+  }
+  regular_expression {
+    regex_string = "embedly|iframely|mastodon|bluesky|cardyb|snapchat|viber|google-pagerenderer"
   }
 }
 
@@ -756,6 +793,124 @@ resource "aws_wafv2_web_acl" "web" {
     visibility_config {
       cloudwatch_metrics_enabled = true
       metric_name                = "${var.name_prefix}-web-meta-undeclared"
+      sampled_requests_enabled   = true
+    }
+  }
+
+  # T-092 (2026-12-06): SearchRequiresFetchMetadata moved the residential-
+  # proxy scrapers off /search and onto the content pages — ~1.1k IPs
+  # with rotating Chrome/Safari UAs, 1-2 artwork pages each, >90% of
+  # /artworks traffic, none sending Sec-Fetch-Mode. Same test as /search,
+  # on the home + artist + artwork + neighbourhood pages, except for
+  # declared crawlers and link-preview bots (which never send it), and
+  # OG images (fetched by preview bots we haven't listed).
+  rule {
+    name     = "PagesRequireFetchMetadata"
+    priority = 7
+
+    action {
+      block {}
+    }
+
+    statement {
+      and_statement {
+        # One of the content pages.
+        statement {
+          or_statement {
+            statement {
+              byte_match_statement {
+                search_string         = "/"
+                positional_constraint = "EXACTLY"
+                field_to_match {
+                  uri_path {}
+                }
+                text_transformation {
+                  priority = 0
+                  type     = "NONE"
+                }
+              }
+            }
+            dynamic "statement" {
+              for_each = ["/artworks/", "/artists/", "/neighborhoods"]
+              content {
+                byte_match_statement {
+                  search_string         = statement.value
+                  positional_constraint = "STARTS_WITH"
+                  field_to_match {
+                    uri_path {}
+                  }
+                  text_transformation {
+                    priority = 0
+                    type     = "LOWERCASE"
+                  }
+                }
+              }
+            }
+          }
+        }
+        # No Sec-Fetch-Mode header.
+        statement {
+          not_statement {
+            statement {
+              size_constraint_statement {
+                comparison_operator = "GT"
+                size                = 0
+                field_to_match {
+                  single_header {
+                    name = "sec-fetch-mode"
+                  }
+                }
+                text_transformation {
+                  priority = 0
+                  type     = "NONE"
+                }
+              }
+            }
+          }
+        }
+        # Not an OG image.
+        statement {
+          not_statement {
+            statement {
+              byte_match_statement {
+                search_string         = "opengraph-image"
+                positional_constraint = "CONTAINS"
+                field_to_match {
+                  uri_path {}
+                }
+                text_transformation {
+                  priority = 0
+                  type     = "LOWERCASE"
+                }
+              }
+            }
+          }
+        }
+        # Not a declared crawler / link-preview bot.
+        statement {
+          not_statement {
+            statement {
+              regex_pattern_set_reference_statement {
+                arn = aws_wafv2_regex_pattern_set.web_declared_crawlers.arn
+                field_to_match {
+                  single_header {
+                    name = "user-agent"
+                  }
+                }
+                text_transformation {
+                  priority = 0
+                  type     = "LOWERCASE"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+
+    visibility_config {
+      cloudwatch_metrics_enabled = true
+      metric_name                = "${var.name_prefix}-web-pages-fetch-metadata"
       sampled_requests_enabled   = true
     }
   }

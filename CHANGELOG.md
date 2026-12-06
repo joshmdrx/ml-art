@@ -3,6 +3,17 @@
 Engineering-facing log of what shipped, in date order. Strategic / architectural
 rationale lives in `decisions.md`.
 
+## 2026-12-06 — T-092: Content pages require Fetch Metadata; ElevenLabs crawler blocked
+
+After `/search` started requiring `Sec-Fetch-Mode`, a residential-proxy
+scraper (~1.1k IPs, rotating Chrome/Safari UAs, 1–2 pages each) moved to
+artwork pages. New WAF rule `PagesRequireFetchMetadata` applies the same
+test to `/`, `/artists/`, `/artworks/` and `/neighborhoods`, exempting
+declared search engines and link-preview bots (`web_declared_crawlers`)
+and OG images. `ElevenlabsCrawler` (~1.9k artwork loads in 3 days) is
+added to the blocked-bots set and robots.txt. `deploy-web.sh`'s pre-check
+curl now sends `sec-fetch-mode` like `smoke-prod.sh`.
+
 ## 2026-11-20 — T-091: Site copy matches the live marketplace
 
 The About page, For artists page and site-wide description still said "No

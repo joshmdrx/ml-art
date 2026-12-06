@@ -35,6 +35,7 @@ Free plan runs out mid-month: 100 CU-h vs ~180 CU-h for 0.25 CU running 24/7. 20
 
 - ✅ WAF `web_blocked_bots` += `serankingbacklinksbot`, `riverbot`, `awariobot` (~2.9k of the allowed requests)
 - ✅ WAF applied 2026-11-21→26: blocked-bots list (+ `meta-externalagent`), `/search` requires `Sec-Fetch-Mode`, Meta-network spoofed-UA block; Neon upgraded to Launch (2026-11-21)
+- ✅ WAF applied 2026-12-06: `elevenlabscrawler` blocked (+ robots.txt); `PagesRequireFetchMetadata` extends the `/search` header test to `/`, `/artists/`, `/artworks/`, `/neighborhoods` — a residential-proxy scraper (~1.1k IPs, rotating Chrome/Safari UAs) had moved onto artwork pages. Declared search engines + link-preview bots (`web_declared_crawlers`) and OG images are exempt
 - ⏳ Neon console: cap autoscaling at 0.25–0.5 CU (search bursts were scaling to 2 CU)
 - Not covered: scrapers with spoofed browser UAs (one US IP 1.2k hits, one UA IP 580). Options if they persist: per-IP rate limit scoped to `/search`, or cache the read-only API (`/v1/modifiers`, `/v1/neighborhoods`, `/v1/search/map/cities`) at CloudFront. With real traffic the DB won't idle anyway — the Neon paid plan is the real fix.
 
