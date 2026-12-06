@@ -30,6 +30,7 @@ pub mod webhooks;
 
 use axum::{
     extract::State,
+    http::StatusCode,
     middleware::from_fn_with_state,
     routing::{delete, get, post},
     Json, Router,
@@ -422,9 +423,17 @@ pub fn build_app(state: Arc<AppState>) -> Router {
     // caller doesn't consume a rate-limit bucket slot.
     let gate = CloudFrontGate::new(state.cfg.cloudfront_shared_secret.clone());
 
-    router
+    let gated = router
         .with_state(state)
-        .layer(from_fn_with_state(gate, cloudfront_gate))
+        .layer(from_fn_with_state(gate, cloudfront_gate));
+
+    // T-094 — `/v1/live` sits outside the CloudFront gate: the
+    // EventBridge keep-warm ping invokes the Lambda directly (no
+    // CloudFront, so no secret header). It touches nothing — no DB, no
+    // state — so it reveals nothing and never wakes Neon.
+    Router::new()
+        .route("/v1/live", get(live))
+        .merge(gated)
         .layer(TraceLayer::new_for_http())
         // CORS: browser-direct calls from the Next dev server / future web
         // origin. `searchMapClient` hits `/v1/search/map` straight from
@@ -440,6 +449,12 @@ pub fn build_app(state: Arc<AppState>) -> Router {
                 .allow_methods(Any)
                 .allow_headers(Any),
         )
+}
+
+/// T-094 — liveness only. Used by the 5-minute keep-warm ping
+/// (`infra/modules/api`); `/v1/health` checks the DB and would wake Neon.
+pub async fn live() -> StatusCode {
+    StatusCode::NO_CONTENT
 }
 
 pub async fn health(

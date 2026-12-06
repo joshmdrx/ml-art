@@ -1899,3 +1899,19 @@ Two distinct failures, only loosely related to the bill:
 **Risk:** UK e-commerce rules (E-Commerce Regulations 2002 reg. 6) expect a service's name and geographic address to be easily and permanently accessible to *all* users, including visitors and buyers who never tick a box. A virtual business address on `/terms` would close that gap. Revisit at the solicitor review.
 
 **Reversibility:** High. Render `operatorDetails()` on `/terms` and bump the version.
+
+---
+
+## 2026-12-06 — Keep the Lambdas warm; connect to Neon lazily (T-094)
+
+**Context:** With no real users yet, traffic is a thin drip (a request every few minutes), so most requests landed on a cold Lambda. A page load after a quiet spell chained three cold paths: web init (~0.8s loading the Next.js bundle) → api init (~0.35s SSM bootstrap, then an eager DB connect) → Neon waking from scale-to-zero (~0.5–1s). Web p95 was 1.1–3.5s. Each api/jobs cold start also decrypts every SSM SecureString (one KMS request each, 13 params): ~275 cold starts and ~3.5k KMS requests a day, 5× the KMS free tier (cheap at ~$0.30/month, but a sign of the same problem).
+
+**Decided:** EventBridge pings each Lambda every 5 minutes: the web Lambda with OpenNext's `{"type":"warmer"}` event (answered by its wrapper before any rendering), the api Lambda with a synthetic API Gateway v2 request for `/v1/live` (204, no state, outside the CloudFront gate because it's a direct invoke), the jobs Lambda with an empty SQS batch. `make_pool` uses `connect_lazy`, so neither init nor a ping opens a DB connection and Neon still scales to zero when nobody's querying.
+
+**Alternatives:** Provisioned concurrency (~$10+/month per function for the same effect). Neon always-on (~$25/month; removes the wake-up, not the Lambda init). Bundling the SecureStrings into one JSON param (fixes KMS only, not latency). Doing nothing (fine for cost; bad first impressions for the artists we're inviting).
+
+**Why:** Free (~26k extra invocations a month across three functions, far under the free tier), removes most cold starts from real visitors, and cuts KMS requests by roughly the same share. The Neon wake-up (~0.5–1s) after a quiet spell remains; that's what the paid always-on compute would buy.
+
+**Caveats:** One warm container per function: a burst of concurrent requests still cold-starts the extras, and Lambda recycles environments every few hours regardless. The ping is a request like any other in the invocation metrics (288/day/function).
+
+**Reversibility:** High. Delete the three `*_keep_warm` rules; `connect_lazy` → `connect` restores eager connects.

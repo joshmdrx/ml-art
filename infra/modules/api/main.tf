@@ -353,6 +353,56 @@ resource "aws_lambda_permission" "apigw_invoke" {
   source_arn    = "${aws_apigatewayv2_api.api.execution_arn}/*/*"
 }
 
+# ─── Keep-warm — T-094 ───────────────────────────────────────────────────────
+# Real traffic is a thin drip, so almost every request landed on a cold
+# container: SSM bootstrap (one KMS Decrypt per SecureString — ~3.5k
+# KMS requests/day across api + jobs) plus the Neon wake on the page
+# load's critical path. One ping every 5 minutes keeps a container warm.
+# The event is a synthetic API Gateway v2 request for `/v1/live`, which
+# sits outside the CloudFront gate and touches no DB, so the ping never
+# wakes Neon. Smaller than one request in a thousand of the free tier.
+resource "aws_cloudwatch_event_rule" "api_keep_warm" {
+  name                = "${var.name_prefix}-api-keep-warm"
+  description         = "T-094 - ping the api Lambda every 5 minutes so visitors don't hit cold starts."
+  schedule_expression = "rate(5 minutes)"
+}
+
+resource "aws_cloudwatch_event_target" "api_keep_warm" {
+  rule      = aws_cloudwatch_event_rule.api_keep_warm.name
+  target_id = "api-lambda"
+  arn       = aws_lambda_function.api.arn
+  input = jsonencode({
+    version        = "2.0"
+    routeKey       = "$default"
+    rawPath        = "/v1/live"
+    rawQueryString = ""
+    headers        = { "user-agent" = "wander-keep-warm" }
+    requestContext = {
+      http = {
+        method    = "GET"
+        path      = "/v1/live"
+        protocol  = "HTTP/1.1"
+        sourceIp  = "127.0.0.1"
+        userAgent = "wander-keep-warm"
+      }
+      routeKey   = "$default"
+      stage      = "$default"
+      requestId  = "keep-warm"
+      domainName = "keep-warm"
+      timeEpoch  = 0
+    }
+    isBase64Encoded = false
+  })
+}
+
+resource "aws_lambda_permission" "events_keep_warm" {
+  statement_id  = "AllowEventBridgeKeepWarm"
+  action        = "lambda:InvokeFunction"
+  function_name = aws_lambda_function.api.function_name
+  principal     = "events.amazonaws.com"
+  source_arn    = aws_cloudwatch_event_rule.api_keep_warm.arn
+}
+
 # ─── WAF — T-034 ─────────────────────────────────────────────────────────────
 # Two rules:
 #   1. Rate-based per-IP — drops abusive bursts.

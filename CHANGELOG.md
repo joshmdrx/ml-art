@@ -3,6 +3,17 @@
 Engineering-facing log of what shipped, in date order. Strategic / architectural
 rationale lives in `decisions.md`.
 
+## 2026-12-06 — T-094: Fewer cold starts — keep-warm pings, lazy Neon connect
+
+EventBridge now pings the web, api and jobs Lambdas every 5 minutes
+(OpenNext warmer event; a direct `/v1/live` request, which skips the
+CloudFront gate and the DB; an empty SQS batch). The DB pool connects on
+first query instead of at init, so pings and DB-free requests never wake
+Neon. Before: ~275 api/jobs cold starts a day (each one ~13 KMS decrypts
+for the SSM bootstrap), and a page load after a quiet spell could chain
+web init + api init + Neon wake-up into 2–4s. Rationale: `decisions.md`
+2026-12-06.
+
 ## 2026-12-06 — T-092: Content pages require Fetch Metadata; ElevenLabs crawler blocked
 
 After `/search` started requiring `Sec-Fetch-Mode`, a residential-proxy

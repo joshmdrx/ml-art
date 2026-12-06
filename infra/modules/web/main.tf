@@ -287,6 +287,33 @@ resource "aws_lambda_permission" "apigw_invoke" {
   source_arn    = "${aws_apigatewayv2_api.web.execution_arn}/*/*"
 }
 
+# ─── Keep-warm — T-094 ───────────────────────────────────────────────────────
+# ~0.8s of every cold start here is loading the Next.js server bundle,
+# and with a thin drip of visitors most page loads paid it. OpenNext's
+# Lambda wrapper answers `{"type":"warmer"}` events before any request
+# handling (no render, no API call), so this keeps one container warm
+# for free. Pairs with the api module's ping.
+resource "aws_cloudwatch_event_rule" "web_keep_warm" {
+  name                = "${var.name_prefix}-web-keep-warm"
+  description         = "T-094 - ping the web Lambda every 5 minutes so visitors don't hit cold starts."
+  schedule_expression = "rate(5 minutes)"
+}
+
+resource "aws_cloudwatch_event_target" "web_keep_warm" {
+  rule      = aws_cloudwatch_event_rule.web_keep_warm.name
+  target_id = "web-lambda"
+  arn       = aws_lambda_function.web_server.arn
+  input     = jsonencode({ type = "warmer", delay = 0 })
+}
+
+resource "aws_lambda_permission" "events_keep_warm" {
+  statement_id  = "AllowEventBridgeKeepWarm"
+  action        = "lambda:InvokeFunction"
+  function_name = aws_lambda_function.web_server.function_name
+  principal     = "events.amazonaws.com"
+  source_arn    = aws_cloudwatch_event_rule.web_keep_warm.arn
+}
+
 # ─── CloudFront ──────────────────────────────────────────────────────────────
 # Two origins, path-based behaviours:
 #   /_next/static/*  → S3 (immutable, long TTL)

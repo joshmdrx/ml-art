@@ -283,6 +283,33 @@ resource "aws_lambda_event_source_mapping" "sqs_to_jobs" {
   function_response_types = ["ReportBatchItemFailures"]
 }
 
+# ─── Keep-warm — T-094 ───────────────────────────────────────────────────────
+# Same reasoning as the api module's ping: each cold start decrypts
+# every SSM SecureString (one KMS request each), and jobs arrive as a
+# thin drip, so most of them started a fresh container. An empty SQS
+# batch runs `handle_batch` over zero records — no DB (the pool is
+# lazy), no side effects.
+resource "aws_cloudwatch_event_rule" "jobs_keep_warm" {
+  name                = "${var.name_prefix}-jobs-keep-warm"
+  description         = "T-094 - ping the jobs Lambda every 5 minutes to avoid cold starts (KMS decrypts)."
+  schedule_expression = "rate(5 minutes)"
+}
+
+resource "aws_cloudwatch_event_target" "jobs_keep_warm" {
+  rule      = aws_cloudwatch_event_rule.jobs_keep_warm.name
+  target_id = "jobs-lambda"
+  arn       = aws_lambda_function.jobs.arn
+  input     = jsonencode({ Records = [] })
+}
+
+resource "aws_lambda_permission" "events_keep_warm" {
+  statement_id  = "AllowEventBridgeKeepWarm"
+  action        = "lambda:InvokeFunction"
+  function_name = aws_lambda_function.jobs.function_name
+  principal     = "events.amazonaws.com"
+  source_arn    = aws_cloudwatch_event_rule.jobs_keep_warm.arn
+}
+
 # ─── T-052b: daily new-works digest cron ─────────────────────────────────────
 #
 # EventBridge fires at 11:00 UTC daily, drops a fixed
