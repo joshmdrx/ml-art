@@ -219,8 +219,8 @@ function SidePanelCard({
 }) {
   const price = formatPrice(artwork.price_cents, artwork.currency);
   const altText = artwork.title
-    ? `${artwork.title} by ${artwork.artist_name}`
-    : `Untitled by ${artwork.artist_name}`;
+    ? `${artwork.title} by ${artwork.creator_name || artwork.artist_name}`
+    : `Untitled by ${artwork.creator_name || artwork.artist_name}`;
 
   return (
     <button
@@ -254,7 +254,9 @@ function SidePanelCard({
         )}
       </div>
       <div className="mt-2 px-0.5">
-        <p className="text-sm text-muted truncate">{artwork.artist_name}</p>
+        <p className="text-sm text-muted truncate">
+          {artwork.creator_name ? `${artwork.creator_name} · ${artwork.artist_name}` : artwork.artist_name}
+        </p>
         <p className="text-sm font-serif truncate">
           {artwork.title ?? "Untitled"}
         </p>

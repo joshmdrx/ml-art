@@ -175,14 +175,14 @@ function PreviewArtworkGrid({
           <div key={a.id} className="group">
             <Link
               href={href}
-              aria-label={`${title} by ${a.artist_name}`}
+              aria-label={`${title} by ${a.creator_name || a.artist_name}`}
               className="block bg-surface border border-border overflow-hidden"
             >
               {a.primary_image_url ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
                   src={a.primary_image_url}
-                  alt={`${title} by ${a.artist_name}`}
+                  alt={`${title} by ${a.creator_name || a.artist_name}`}
                   loading="lazy"
                   className="w-full h-auto block transition-opacity group-hover:opacity-95"
                 />
@@ -191,7 +191,7 @@ function PreviewArtworkGrid({
               )}
             </Link>
             <div className="mt-2 px-0.5 min-w-0">
-              <p className="text-sm text-muted truncate">{a.artist_name}</p>
+              <p className="text-sm text-muted truncate">{a.creator_name || a.artist_name}</p>
               <Link
                 href={href}
                 className="text-sm font-serif hover:underline truncate block"

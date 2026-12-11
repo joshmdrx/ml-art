@@ -130,6 +130,9 @@ struct ArtworkInSeriesRow {
     artist_id: Uuid,
     artist_name: String,
     artist_slug: String,
+    /// T-095 — artist credit on a gallery's listing.
+    #[sqlx(default)]
+    creator_name: Option<String>,
     primary_s3_key: Option<String>,
     price_cents: Option<i64>,
     currency: String,
@@ -144,6 +147,7 @@ impl ArtworkInSeriesRow {
             artist_id: self.artist_id,
             artist_name: self.artist_name,
             artist_slug: self.artist_slug,
+            creator_name: self.creator_name,
             primary_image_url: self.primary_s3_key.as_deref().map(url_for_s3_key),
             price_cents: self.price_cents,
             currency: self.currency,
@@ -203,6 +207,7 @@ pub async fn detail(
             ar.id           AS artist_id,
             ar.display_name AS artist_name,
             ar.slug         AS artist_slug,
+            a.creator_name,
             ai.s3_key       AS primary_s3_key,
             a.price_cents,
             a.currency,

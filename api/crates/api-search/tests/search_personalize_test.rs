@@ -55,6 +55,7 @@ fn app_with_personalize_default(pool: Pool, default_on: bool) -> Router {
         cfg,
         object_store: ObjectStore::for_tests("uploads"),
         jobs: JobsBackend::for_tests(),
+        fetcher: ml_art_core::safe_fetch::Fetcher::fixed(Default::default()),
     }))
 }
 

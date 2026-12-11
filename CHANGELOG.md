@@ -3,6 +3,21 @@
 Engineering-facing log of what shipped, in date order. Strategic / architectural
 rationale lives in `decisions.md`.
 
+## 2026-12-11 — T-095: Import works from a shop; artist credits on gallery pages
+
+`/studio/import` reads a page's Big Cartel, Shopify or WooCommerce shop
+(or a website that links to one) from its public product feed, previews
+what it found, and imports every listing in the background: images
+copied into our bucket, embedded and moderated; title, artist, year,
+materials, sizes and category parsed from the listing. Works land as
+drafts (or live, if chosen); books, gift cards, merch and picture-less
+listings are skipped. Optional daily sync (04:00 UTC) keeps price and
+sold status in step and archives delisted works. New
+`artworks.creator_name` credits the artist on a gallery's listing ("by X
+· at Gallery") on cards, artwork and preview pages, with an Artist field
+in the edit modal. Migrations 0040–0043. Rationale: `decisions.md`
+2026-12-11.
+
 ## 2026-12-06 — T-094: Fewer cold starts — keep-warm pings, lazy Neon connect
 
 EventBridge now pings the web, api and jobs Lambdas every 5 minutes

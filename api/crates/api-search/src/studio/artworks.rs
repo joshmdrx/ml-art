@@ -107,6 +107,11 @@ pub struct StudioArtworkDetail {
     pub editions_sold_online: i64,
     /// T-093 — the artist's AI disclosure ("Made with AI" label).
     pub made_with_ai: bool,
+    /// T-095 — who made it, on a gallery's page.
+    pub creator_name: Option<String>,
+    /// T-095 — imported from the page's shop (price and sold status
+    /// follow the shop while sync is on).
+    pub from_shop: bool,
     /// T-093 — Wander removed this artwork after a report. It's archived
     /// and locked: the studio refuses edits until an admin restores it.
     pub removed_by_admin: bool,
@@ -212,6 +217,9 @@ pub struct CreateArtwork {
     pub availability: Option<String>,
     #[serde(default)]
     pub external_url: Option<String>,
+    /// T-095 — artist credit on a gallery's page.
+    #[serde(default)]
+    pub creator_name: Option<String>,
 }
 
 pub async fn create(
@@ -237,6 +245,7 @@ pub async fn create(
             )));
         }
     }
+    let creator_name = clean_creator(body.creator_name.as_deref())?;
     let availability = body.availability.as_deref().unwrap_or("available");
     if !VALID_AVAILABILITY.contains(&availability) {
         return Err(ApiError::BadRequest(format!(
@@ -280,9 +289,9 @@ pub async fn create(
         INSERT INTO artworks (
             artist_id, title, description, year_created, medium,
             medium_category, dimensions, price_cents, currency, availability,
-            external_url, status, price_gbp_cents
+            external_url, status, price_gbp_cents, creator_name
         )
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'draft', $12)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'draft', $12, $13)
         RETURNING
             id, title, status, medium, medium_category,
             price_cents, currency, availability,
@@ -303,6 +312,7 @@ pub async fn create(
     .bind(availability)
     .bind(body.external_url.as_deref())
     .bind(price_gbp_cents)
+    .bind(creator_name)
     .fetch_one(&state.pool)
     .await?;
 
@@ -331,6 +341,7 @@ pub async fn detail(
             a.weight_grams, a.ships_from_country,
             a.edition_size, a.editions_sold_offline,
             a.made_with_ai, a.removed_by_admin_at IS NOT NULL AS removed_by_admin,
+            a.creator_name, a.shop_source_id IS NOT NULL AS from_shop,
             (SELECT count(*) FROM orders o
              WHERE o.artwork_id = a.id
                AND o.status IN ('paid', 'shipped', 'delivered', 'disputed')
@@ -452,6 +463,12 @@ pub struct PatchArtwork {
     /// T-093 — AI disclosure. Absent leaves it unchanged.
     #[serde(default)]
     pub made_with_ai: Option<bool>,
+    /// T-095 — artist credit; explicit null clears it.
+    #[serde(
+        default,
+        deserialize_with = "crate::serde_helpers::deserialize_double_option"
+    )]
+    pub creator_name: Option<Option<String>>,
 }
 
 /// Packed weight bounds for shipping (grams). 200 kg is a crate, not a
@@ -528,6 +545,12 @@ pub async fn patch(
                 .map_err(ApiError::BadRequest)?,
         ),
         _ => None,
+    };
+
+    // T-095 — artist credit. Some(None) or a blank string clears it.
+    let creator_value: Option<String> = match &body.creator_name {
+        Some(v) => clean_creator(v.as_deref())?,
+        None => None,
     };
 
     // M-05 / T-090 — marketplace fields.
@@ -618,6 +641,7 @@ pub async fn patch(
                 ELSE COALESCE($30::int, editions_sold_offline)
             END,
             made_with_ai    = COALESCE($31::boolean, made_with_ai),
+            creator_name    = CASE WHEN $32::boolean THEN $33 ELSE creator_name END,
             published_at    = CASE
                                   WHEN $21 = 'published' AND published_at IS NULL
                                   THEN now()
@@ -667,6 +691,8 @@ pub async fn patch(
     .bind(body.edition_size.flatten())
     .bind(body.editions_sold_offline)
     .bind(body.made_with_ai)
+    .bind(body.creator_name.is_some())
+    .bind(creator_value)
     .fetch_optional(&mut *tx)
     .await
     .map_err(edition_check_violation)?;
@@ -727,6 +753,18 @@ pub async fn patch(
 
 /// T-090 — turn the "offline sales exceed the edition" CHECK into a 400
 /// the artist can act on, instead of a 500.
+/// T-095 — trim an artist credit; blank means none. Mirrors the
+/// `artworks.creator_name` CHECK (1–200 chars).
+fn clean_creator(v: Option<&str>) -> Result<Option<String>, ApiError> {
+    match v.map(str::trim) {
+        None | Some("") => Ok(None),
+        Some(s) if s.chars().count() > 200 => Err(ApiError::BadRequest(
+            "artist name exceeds 200-char limit".into(),
+        )),
+        Some(s) => Ok(Some(s.to_string())),
+    }
+}
+
 fn edition_check_violation(e: sqlx::Error) -> ApiError {
     if let sqlx::Error::Database(db) = &e {
         if db.constraint() == Some("artworks_offline_within_edition") {
@@ -1116,6 +1154,8 @@ struct ArtworkDetailRow {
     editions_sold_online: i64,
     made_with_ai: bool,
     removed_by_admin: bool,
+    creator_name: Option<String>,
+    from_shop: bool,
 }
 
 impl ArtworkDetailRow {
@@ -1150,6 +1190,8 @@ impl ArtworkDetailRow {
             editions_sold_offline: self.editions_sold_offline,
             editions_sold_online: self.editions_sold_online,
             made_with_ai: self.made_with_ai,
+            creator_name: self.creator_name,
+            from_shop: self.from_shop,
             removed_by_admin: self.removed_by_admin,
         }
     }

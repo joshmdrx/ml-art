@@ -28,9 +28,7 @@ const TRAY_LIMIT = 4;
 
 export function ArtworkCard({ artwork }: { artwork: ArtworkSummary }) {
   const price = formatPrice(artwork.price_cents, artwork.currency);
-  const altText = artwork.title
-    ? `${artwork.title} by ${artwork.artist_name}`
-    : `Untitled by ${artwork.artist_name}`;
+  const altText = `${artwork.title ?? "Untitled"} by ${artwork.creator_name || artwork.artist_name}`;
 
   const [trayOpen, setTrayOpen] = useState(false);
   const [similar, setSimilar] = useState<ArtworkSummary[] | null>(null);
@@ -114,7 +112,10 @@ export function ArtworkCard({ artwork }: { artwork: ArtworkSummary }) {
             href={`/artists/${artwork.artist_slug}`}
             className="text-sm text-muted hover:text-foreground truncate block"
           >
-            {artwork.artist_name}
+            {/* T-095 — a gallery's listing credits the work's artist. */}
+            {artwork.creator_name
+              ? `${artwork.creator_name} · ${artwork.artist_name}`
+              : artwork.artist_name}
           </Link>
           <Link
             href={`/artworks/${artwork.id}`}

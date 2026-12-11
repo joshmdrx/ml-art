@@ -139,6 +139,8 @@ Clerk image-upload paths. Used by specs 49–51.
 | Studio → public artist page link (2026-07-01) | — | 🚫 single link, low breakage risk |
 | Publish nudge on incomplete draft (T-070) | [`51-publish-nudge-artist-signed-in`](../e2e/tests/51-publish-nudge-artist-signed-in.spec.ts) | ✅ draft → published without dimensions + medium_category fires the confirm dialog |
 | Bulk image upload (T-011 P5) | — | 🚫 requires real upload pipeline + Jina stub |
+| Shop import `/studio/import` (T-095) | — | ⏳ needs a stub shop: point the API's fetcher at a fixture Big Cartel feed (testfixtures seam). Assert: sidebar "Import" link; empty URL → FieldError; Check → preview count + samples; Import without the rights box → FieldError; Import → toast + progress → "Publish imported works" → works appear on the public page. Fetch/parse/job logic covered by `api/crates/api-search/tests/shop_import_test.rs` |
+| Gallery artist credit — "by X · at Gallery" on cards + artwork page; Artist field in the edit modal for gallery pages (T-095) | — | ⏳ needs a gallery-type fixture artist (same gap as the T-085 chip row); assert the credit line and that the field only shows for galleries |
 
 ## Admin (T-083 / T-084)
 

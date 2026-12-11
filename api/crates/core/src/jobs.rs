@@ -147,6 +147,16 @@ pub enum JobEvent {
     /// T-093 — daily: take down unclaimed draft pages whose preview link
     /// has expired (60 days) and wasn't re-shared. Fired by EventBridge.
     DraftsExpireKickoff {},
+    /// T-095 — read a shop's product feed for one import run and fan
+    /// out one `ShopImportItem` per product. Enqueued by the studio
+    /// import endpoint and by `ShopSyncKickoff`.
+    ShopImportRun { run_id: Uuid },
+    /// T-095 — create or refresh the artwork for one imported product.
+    /// Idempotent on the item's status.
+    ShopImportItem { item_id: Uuid },
+    /// T-095 — daily: start a sync run for every shop with sync on.
+    /// Fired by EventBridge.
+    ShopSyncKickoff {},
 }
 
 impl JobEvent {
@@ -172,6 +182,9 @@ impl JobEvent {
             JobEvent::OrderNotify { .. } => "order_notify",
             JobEvent::ContentReportNotifyAdmins { .. } => "content_report_notify_admins",
             JobEvent::DraftsExpireKickoff {} => "drafts_expire_kickoff",
+            JobEvent::ShopImportRun { .. } => "shop_import_run",
+            JobEvent::ShopImportItem { .. } => "shop_import_item",
+            JobEvent::ShopSyncKickoff {} => "shop_sync_kickoff",
         }
     }
 }
@@ -558,6 +571,12 @@ pub struct JobsDeps {
     /// to fan out per-user digest jobs. Wrapped in `Arc` for cheap
     /// clone-into-handlers.
     pub jobs: JobsBackend,
+    /// T-095 — SSRF-safe HTTP for shop feeds and product images.
+    pub fetcher: crate::safe_fetch::Fetcher,
+    /// T-095 — where imported product images are stored.
+    pub object_store: crate::object_store::ObjectStore,
+    /// T-095 — embeds imported primary images for visual search.
+    pub embedder: crate::embedder::Embedder,
 }
 
 /// The dispatch fn — same code path runs from the Postgres worker
@@ -681,6 +700,21 @@ pub async fn handle(event: JobEvent, deps: &JobsDeps) -> Result<(), HandlerError
             crate::drafts::expire_unclaimed(&deps.pool)
                 .await
                 .map_err(|e| HandlerError::Domain(format!("drafts_expire: {e}")))?;
+        }
+        JobEvent::ShopImportRun { run_id } => {
+            crate::shop_import::jobs::run(deps, run_id)
+                .await
+                .map_err(|e| HandlerError::Domain(format!("shop_import_run: {e}")))?;
+        }
+        JobEvent::ShopImportItem { item_id } => {
+            crate::shop_import::jobs::item(deps, item_id)
+                .await
+                .map_err(|e| HandlerError::Domain(format!("shop_import_item: {e}")))?;
+        }
+        JobEvent::ShopSyncKickoff {} => {
+            crate::shop_import::jobs::sync_kickoff(deps)
+                .await
+                .map_err(|e| HandlerError::Domain(format!("shop_sync_kickoff: {e}")))?;
         }
     }
     Ok(())

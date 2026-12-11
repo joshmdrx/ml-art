@@ -27,6 +27,9 @@ export interface ArtworkSummary {
   artist_id: string;
   artist_name: string;
   artist_slug: string;
+  /** T-095 — who made it, when the page is a gallery's. Null on an
+   * artist's own page. */
+  creator_name?: string | null;
   primary_image_url: string | null;
   price_cents: number | null;
   currency: string;
@@ -208,6 +211,8 @@ export interface ArtworkFull {
   editions_remaining: number | null;
   /** T-093 — the artist disclosed AI was used ("Made with AI" label). */
   made_with_ai: boolean;
+  /** T-095 — who made it, when the page is a gallery's. */
+  creator_name?: string | null;
   artist: ArtworkArtist;
   images: ArtworkImage[];
 }
@@ -335,6 +340,10 @@ export interface StudioArtworkDetail extends StudioArtworkSummary {
   made_with_ai: boolean;
   /** T-093 — Wander removed this work after a report; it's locked. */
   removed_by_admin: boolean;
+  /** T-095 — artist credit on a gallery's page. */
+  creator_name: string | null;
+  /** T-095 — imported from the page's shop. */
+  from_shop: boolean;
 }
 
 export interface StudioImage {
@@ -368,6 +377,8 @@ export interface CreateArtworkBody {
   currency?: string;
   availability?: Availability;
   external_url?: string;
+  /** T-095 — artist credit on a gallery's page. */
+  creator_name?: string;
 }
 
 /** A row in `GET /v1/studio/inquiries` (T-011 Phase 4). The artist's
@@ -473,6 +484,8 @@ export interface PatchArtworkBody {
   editions_sold_offline?: number;
   /** T-093 — AI disclosure; omitted leaves it alone. */
   made_with_ai?: boolean;
+  /** T-095 — artist credit; `null` clears. */
+  creator_name?: string | null;
 }
 
 export interface SearchParams {
@@ -2674,4 +2687,129 @@ export async function adminSuspendUser(id: string, reason: string): Promise<void
 
 export async function adminUnsuspendUser(id: string): Promise<void> {
   await adminPost(`/v1/admin/users/${encodeURIComponent(id)}/unsuspend`);
+}
+
+// ── Shop import (T-095) ─────────────────────────────────────────────────
+
+export type ShopPlatform = "bigcartel" | "shopify" | "woocommerce";
+
+export interface ShopPreviewSample {
+  title: string;
+  creator_name: string | null;
+  year_created: number | null;
+  medium: string | null;
+  price_cents: number | null;
+  currency: string;
+  sold_out: boolean;
+  image_url: string | null;
+}
+
+export interface ShopPreview {
+  platform: ShopPlatform;
+  platform_label: string;
+  shop_url: string;
+  currency: string;
+  product_count: number;
+  sold_out_count: number;
+  without_images: number;
+  truncated: boolean;
+  /** Gallery pages credit each work's artist. */
+  credits_artists: boolean;
+  samples: ShopPreviewSample[];
+}
+
+export interface ShopRun {
+  id: string;
+  trigger: "manual" | "sync";
+  status: "queued" | "running" | "done" | "failed";
+  total: number;
+  created: number;
+  updated: number;
+  unchanged: number;
+  skipped: number;
+  failed: number;
+  pending: number;
+  error: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+}
+
+export interface ShopStatus {
+  source: {
+    id: string;
+    platform: ShopPlatform;
+    shop_url: string;
+    sync_enabled: boolean;
+    publish_new: boolean;
+    last_synced_at: string | null;
+  } | null;
+  latest_run: ShopRun | null;
+  failures: { name: string | null; error: string | null }[];
+  draft_count: number;
+  imported_count: number;
+}
+
+export type ShopResult<T> = { ok: true; value: T } | { ok: false; message: string };
+
+async function shopCall<T>(path: string, init: RequestInit): Promise<ShopResult<T>> {
+  const res = await apiFetch(path, init);
+  const text = await res.text().catch(() => "");
+  if (res.ok) {
+    return { ok: true, value: (text ? JSON.parse(text) : null) as T };
+  }
+  if (res.status === 400 || res.status === 409) {
+    return { ok: false, message: problemDetail(text) ?? "Please check the address." };
+  }
+  throw new Error(`${path} ${res.status}: ${text || res.statusText}`);
+}
+
+/** `GET /v1/studio/shop` — null when the caller has no artist page. */
+export async function getStudioShop(init?: RequestInit): Promise<ShopStatus | null> {
+  const res = await apiFetch("/v1/studio/shop", init);
+  if (res.status === 401 || res.status === 404) return null;
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(`studio/shop ${res.status}: ${text || res.statusText}`);
+  }
+  return (await res.json()) as ShopStatus;
+}
+
+export async function previewStudioShop(url: string): Promise<ShopResult<ShopPreview>> {
+  return shopCall("/v1/studio/shop/preview", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ url }),
+  });
+}
+
+export async function importStudioShop(body: {
+  url: string;
+  rights_confirmed: boolean;
+  sync_enabled: boolean;
+  publish: boolean;
+}): Promise<ShopResult<{ run_id: string }>> {
+  return shopCall("/v1/studio/shop/import", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+export async function patchStudioShop(body: {
+  sync_enabled?: boolean;
+  publish_new?: boolean;
+}): Promise<ShopResult<null>> {
+  return shopCall("/v1/studio/shop", {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+export async function disconnectStudioShop(): Promise<ShopResult<null>> {
+  return shopCall("/v1/studio/shop", { method: "DELETE" });
+}
+
+export async function publishStudioShopDrafts(): Promise<ShopResult<{ published: number }>> {
+  return shopCall("/v1/studio/shop/publish", { method: "POST" });
 }

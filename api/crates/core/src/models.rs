@@ -17,6 +17,10 @@ pub struct ArtworkSummary {
     pub artist_id: Uuid,
     pub artist_name: String,
     pub artist_slug: String,
+    /// T-095 — who made the work when the listing page isn't theirs (a
+    /// gallery's page). None on an artist's own page.
+    #[serde(default)]
+    pub creator_name: Option<String>,
     pub primary_image_url: Option<String>,
     pub price_cents: Option<i64>,
     pub currency: String,
@@ -171,6 +175,10 @@ pub struct ArtworkFull {
     /// artwork page shows a "Made with AI" label.
     #[serde(default)]
     pub made_with_ai: bool,
+    /// T-095 — artist credit on a gallery's listing; None when the page
+    /// owner made it.
+    #[serde(default)]
+    pub creator_name: Option<String>,
     pub artist: ArtworkArtist,
     pub images: Vec<ArtworkImage>,
 }

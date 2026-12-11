@@ -3,6 +3,7 @@ import Link from "next/link";
 import { TopNav } from "@/components/TopNav";
 import { ArtworkImageViewer } from "@/components/ArtworkImageViewer";
 import { ArtworkFacts } from "@/components/ArtworkFacts";
+import { ArtworkCredit } from "@/components/ArtworkCredit";
 import { PreviewGone } from "@/components/PreviewGone";
 import { getDraftPreviewArtwork } from "@/lib/api";
 import { reportError } from "@/lib/reportError";
@@ -65,18 +66,7 @@ export default async function PreviewArtworkPage({ params }: { params: Params })
               {artwork.title ?? "Untitled"}
             </h1>
 
-            <p className="mt-2 text-sm">
-              by{" "}
-              <Link
-                href={back}
-                className="underline underline-offset-2 hover:no-underline"
-              >
-                {artwork.artist.display_name}
-              </Link>
-              {artwork.artist.location && (
-                <span className="text-muted"> · {artwork.artist.location}</span>
-              )}
-            </p>
+            <ArtworkCredit artwork={artwork} pageHref={back} />
 
             <ArtworkFacts artwork={artwork} />
 

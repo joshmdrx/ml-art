@@ -1915,3 +1915,25 @@ Two distinct failures, only loosely related to the bill:
 **Caveats:** One warm container per function: a burst of concurrent requests still cold-starts the extras, and Lambda recycles environments every few hours regardless. The ping is a request like any other in the invocation metrics (288/day/function).
 
 **Reversibility:** High. Delete the three `*_keep_warm` rules; `connect_lazy` → `connect` restores eager connects.
+
+---
+
+## 2026-12-11 — Import works from the shop a page already runs; credit artists on gallery pages (T-095)
+
+**Context:** GALLERY46 agreed to a page. Their shop has ~420 works on Big Cartel; typing them in by hand (or our browser-driven upload, capped by the hourly upload limit) isn't realistic, and a page that goes stale the first time something sells is worse than none. Most of the works are by other artists, and the platform only knew one name per artwork: the page owner's.
+
+**Decided:**
+- **Read public shop feeds, not HTML.** Big Cartel and Shopify publish `/products.json`; WooCommerce has a public Store API. Paste a shop or website address; if it's a website we follow its link to a Big Cartel / Shopify shop. Everything else gets a clear "couldn't find a shop" message. All fetches go through `core::safe_fetch` (public IPs only, checked again on every DNS answer and redirect; size and time caps).
+- **Background jobs, one product per job.** `ShopImportRun` reads the feed and fans out `ShopImportItem`s; each copies up to four images into our bucket (no hotlinking), embeds the first, queues moderation, and parses title / artist / year / materials / sizes / category from the listing. Works arrive as drafts unless the owner chooses "publish straight away"; a single button publishes them after review.
+- **Opt-in daily sync** refreshes only what the shop owns (price, currency, sold status, link) and archives works whose listing has gone. Titles, descriptions, sizes and the credit are the owner's once imported.
+- **`artworks.creator_name`** — a plain-text artist credit, set only on gallery pages (by the importer or the edit form). Shown as "by X · at Gallery". Searchable (weight A in `search_tsv`).
+- **Rights:** the import requires ticking "this is my shop, or I have permission" (recorded on `shop_sources`). Admins importing for a draft page use the same flow with the owner's written consent in the draft's consent note.
+
+**Alternatives:** Scraping shop HTML (brittle per theme; more legally grey than reading a feed the platform publishes). Official app integrations / OAuth with each platform (more reliable, but app review and per-shop installs for a handful of galleries). A full `artists` row per credited artist (proper artist pages, follow, map; but it mints pages for people who haven't agreed to one). CSV upload (still manual for the gallery).
+
+**Why:** Galleries and artists already keep their shop current; reading it is the only way a page stays accurate without asking them to do double entry. Plain-text credits answer "who made this?" without creating pages for artists who never signed up.
+
+**Risks:** The parser is heuristic. Against GALLERY46's live shop it credits an artist on ~96% of works, finds sizes on ~99% and skips the 5 books, but some titles carry place names or edition notes, and some will need hand edits. Sync relies on stable product ids (all three platforms provide them). A shop that blocks our user agent or moves platform simply stops syncing. The preview endpoint fetches pages chosen by the caller: auth-only, per-minute limited, SSRF-guarded.
+
+**Reversibility:** High. Four additive migrations (0040–0043); disconnecting a shop stops syncing and keeps the works; the credit column can be dropped once real artist links exist.
+

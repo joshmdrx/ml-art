@@ -289,6 +289,9 @@ async fn add_image_flips_approved_after_worker_runs(pool: PgPool) {
         anon_cookie_secret: "test-cookie-secret".to_string(),
         reply_email_domain: "reply.test.example.com".to_string(),
         jobs: jobs::JobsBackend::for_tests(),
+        fetcher: ml_art_core::safe_fetch::Fetcher::fixed(Default::default()),
+        object_store: ml_art_core::object_store::ObjectStore::for_tests("uploads"),
+        embedder: ml_art_core::embedder::Embedder::disabled(pool.clone()),
     };
     jobs::handle(event, &deps).await.unwrap();
     jobs::postgres::mark_done(&pool, claimed.id).await.unwrap();

@@ -159,6 +159,7 @@ export function StudioPortfolio({ artist, items, status }: Props) {
 
       <ArtworkEditModal
         artistDisplayName={artist.display_name}
+        isGallery={artist.entity_type === "gallery"}
         open={target !== null}
         target={target}
         onSaved={onSaved}

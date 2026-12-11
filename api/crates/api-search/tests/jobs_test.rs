@@ -131,6 +131,9 @@ async fn full_loop_geocodes_via_handler(pool: PgPool) {
         anon_cookie_secret: "test-cookie-secret".to_string(),
         reply_email_domain: "reply.test.example.com".to_string(),
         jobs: ml_art_core::jobs::JobsBackend::for_tests(),
+        fetcher: ml_art_core::safe_fetch::Fetcher::fixed(Default::default()),
+        object_store: ml_art_core::object_store::ObjectStore::for_tests("uploads"),
+        embedder: ml_art_core::embedder::Embedder::disabled(pool.clone()),
     };
 
     let job = jobs::postgres::claim_one(&pool).await.unwrap().unwrap();
@@ -263,7 +266,7 @@ const BLUE_MORNING: &str = "bbb11111-1111-1111-1111-111111111111";
 /// round-trips under the same secret.
 fn email_deps(pool: PgPool, emails: EmailClient) -> JobsDeps {
     JobsDeps {
-        pool,
+        pool: pool.clone(),
         geocoder: GeocodingClient::for_tests(vec![]),
         emails,
         moderation: ml_art_core::moderation::ModerationClient::disabled(),
@@ -271,6 +274,9 @@ fn email_deps(pool: PgPool, emails: EmailClient) -> JobsDeps {
         anon_cookie_secret: "test-cookie-secret".to_string(),
         reply_email_domain: "reply.test.example.com".to_string(),
         jobs: JobsBackend::for_tests(),
+        fetcher: ml_art_core::safe_fetch::Fetcher::fixed(Default::default()),
+        object_store: ml_art_core::object_store::ObjectStore::for_tests("uploads"),
+        embedder: ml_art_core::embedder::Embedder::disabled(pool.clone()),
     }
 }
 

@@ -100,7 +100,7 @@ pub(crate) async fn load_artwork_full(
             a.external_url, a.published_at,
             ar.id AS artist_id, ar.slug AS artist_slug,
             ar.display_name AS artist_name, ar.location AS artist_location,
-            a.edition_size, a.made_with_ai,
+            a.edition_size, a.made_with_ai, a.creator_name,
             CASE WHEN a.edition_size IS NULL THEN NULL ELSE GREATEST(
                 a.edition_size - a.editions_sold_offline
                 - (SELECT count(*) FROM orders o
@@ -207,6 +207,7 @@ pub async fn similar(
             ar.id           AS artist_id,
             ar.display_name AS artist_name,
             ar.slug         AS artist_slug,
+            a.creator_name,
             ai.s3_key       AS primary_s3_key,
             a.price_cents,
             a.currency,
@@ -277,6 +278,7 @@ struct ArtworkRow {
     edition_size: Option<i32>,
     editions_remaining: Option<i64>,
     made_with_ai: bool,
+    creator_name: Option<String>,
     artist_id: Uuid,
     artist_slug: String,
     artist_name: String,
@@ -301,6 +303,7 @@ impl ArtworkRow {
             purchasable: self.purchasable,
             edition_size: self.edition_size,
             made_with_ai: self.made_with_ai,
+            creator_name: self.creator_name,
             editions_remaining: self.editions_remaining,
             artist: ArtworkArtist {
                 id: self.artist_id,
@@ -343,6 +346,9 @@ struct SimilarRow {
     artist_id: Uuid,
     artist_name: String,
     artist_slug: String,
+    /// T-095 — artist credit on a gallery's listing.
+    #[sqlx(default)]
+    creator_name: Option<String>,
     primary_s3_key: Option<String>,
     price_cents: Option<i64>,
     currency: String,
@@ -357,6 +363,7 @@ impl SimilarRow {
             artist_id: self.artist_id,
             artist_name: self.artist_name,
             artist_slug: self.artist_slug,
+            creator_name: self.creator_name,
             primary_image_url: self.primary_s3_key.map(|k| url_for_s3_key(&k)),
             price_cents: self.price_cents,
             currency: self.currency,

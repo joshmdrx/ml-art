@@ -9,6 +9,7 @@ import { InquireButton } from "@/components/InquireButton";
 import { BuyButton } from "@/components/BuyButton";
 import { SaveButton } from "@/components/SaveButton";
 import { ArtworkFacts } from "@/components/ArtworkFacts";
+import { ArtworkCredit, creditLabel } from "@/components/ArtworkCredit";
 import { ReportButton } from "@/components/ReportButton";
 import { getArtwork, getSimilarArtworks } from "@/lib/api";
 import { reportError } from "@/lib/reportError";
@@ -30,11 +31,10 @@ export async function generateMetadata({
   const { id } = await params;
   const a = await getArtwork(id).catch(() => null);
   if (!a) return { title: "Artwork not found" };
-  const title = a.title ?? "Untitled";
   return {
-    title: `${title} by ${a.artist.display_name}`,
+    title: creditLabel(a.title, a.artist.display_name, a.creator_name),
     description:
-      a.description?.slice(0, 160) ?? `${title} by ${a.artist.display_name}`,
+      a.description?.slice(0, 160) ?? creditLabel(a.title, a.artist.display_name, a.creator_name),
   };
 }
 
@@ -76,18 +76,7 @@ export default async function ArtworkPage({ params }: { params: Params }) {
               {artwork.title ?? "Untitled"}
             </h1>
 
-            <p className="mt-2 text-sm">
-              by{" "}
-              <Link
-                href={`/artists/${artwork.artist.slug}`}
-                className="underline underline-offset-2 hover:no-underline"
-              >
-                {artwork.artist.display_name}
-              </Link>
-              {artwork.artist.location && (
-                <span className="text-muted"> · {artwork.artist.location}</span>
-              )}
-            </p>
+            <ArtworkCredit artwork={artwork} pageHref={`/artists/${artwork.artist.slug}`} />
 
             <ArtworkFacts artwork={artwork} />
 
@@ -127,7 +116,7 @@ export default async function ArtworkPage({ params }: { params: Params }) {
               <ReportButton
                 targetKind="artwork"
                 targetId={artwork.id}
-                targetLabel={`${artwork.title ?? "Untitled"} by ${artwork.artist.display_name}`}
+                targetLabel={creditLabel(artwork.title, artwork.artist.display_name, artwork.creator_name)}
               />
             </div>
           </aside>

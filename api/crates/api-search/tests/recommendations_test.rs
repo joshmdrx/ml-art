@@ -67,6 +67,7 @@ fn state_from_pool(pool: PgPool) -> std::sync::Arc<api_search::AppState> {
         cfg: Config::for_tests(String::new()),
         object_store: ObjectStore::for_tests("uploads"),
         jobs: JobsBackend::for_tests(),
+        fetcher: ml_art_core::safe_fetch::Fetcher::fixed(Default::default()),
     })
 }
 

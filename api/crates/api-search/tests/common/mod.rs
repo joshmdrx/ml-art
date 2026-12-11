@@ -43,6 +43,7 @@ pub fn app_keyword_only(pool: Pool) -> Router {
         cfg,
         object_store: ObjectStore::for_tests("uploads"),
         jobs: JobsBackend::for_tests(),
+        fetcher: ml_art_core::safe_fetch::Fetcher::fixed(Default::default()),
     }))
 }
 
@@ -60,6 +61,7 @@ pub fn app_with_test_auth(pool: Pool) -> Router {
         cfg,
         object_store: ObjectStore::for_tests("uploads"),
         jobs: JobsBackend::for_tests(),
+        fetcher: ml_art_core::safe_fetch::Fetcher::fixed(Default::default()),
     }))
 }
 
@@ -230,6 +232,7 @@ pub fn app_with_rate_limit(pool: Pool, search_per_min: u32, inquiry_per_hour: u3
         cfg,
         object_store: ObjectStore::for_tests("uploads"),
         jobs: JobsBackend::for_tests(),
+        fetcher: ml_art_core::safe_fetch::Fetcher::fixed(Default::default()),
     }))
 }
 
@@ -254,6 +257,7 @@ pub fn app_with_postgres_jobs_cfg(pool: Pool, cfg: Config) -> Router {
         cfg,
         object_store: ObjectStore::for_tests("uploads"),
         jobs: JobsBackend::postgres(pool),
+        fetcher: ml_art_core::safe_fetch::Fetcher::fixed(Default::default()),
     }))
 }
 
@@ -275,6 +279,7 @@ pub fn app_with_fixed_vector(pool: Pool, vec: pgvector::Vector) -> Router {
         cfg,
         object_store: ObjectStore::for_tests("uploads"),
         jobs: JobsBackend::for_tests(),
+        fetcher: ml_art_core::safe_fetch::Fetcher::fixed(Default::default()),
     }))
 }
 
@@ -310,6 +315,7 @@ pub fn app_with_auth_fixed_vector_and_store(
         cfg,
         object_store,
         jobs: JobsBackend::for_tests(),
+        fetcher: ml_art_core::safe_fetch::Fetcher::fixed(Default::default()),
     }))
 }
 
@@ -328,6 +334,7 @@ pub fn app_with_keyword_only_postgres_jobs(pool: Pool) -> Router {
         cfg,
         object_store: ObjectStore::for_tests("uploads"),
         jobs: JobsBackend::postgres(pool),
+        fetcher: ml_art_core::safe_fetch::Fetcher::fixed(Default::default()),
     }))
 }
 
@@ -361,6 +368,28 @@ pub fn app_with_auth_fixed_vector_postgres_jobs_and_store(
         cfg,
         object_store,
         jobs: JobsBackend::postgres(pool),
+        fetcher: ml_art_core::safe_fetch::Fetcher::fixed(Default::default()),
+    }))
+}
+
+/// T-095 — auth + Postgres-backed jobs + a canned-response fetcher, for
+/// the shop-import endpoints. Returns the router and the state so the
+/// test can drain jobs with the same fetcher and store.
+#[allow(dead_code)]
+pub fn app_with_fetcher(
+    pool: Pool,
+    fetcher: ml_art_core::safe_fetch::Fetcher,
+    object_store: ObjectStore,
+) -> Router {
+    let cfg = Config::for_tests(String::new());
+    build_app(Arc::new(AppState {
+        pool: pool.clone(),
+        embedder: Embedder::disabled(pool.clone()),
+        jwt_verifier: JwtVerifier::for_tests(),
+        cfg,
+        object_store,
+        jobs: JobsBackend::postgres(pool),
+        fetcher,
     }))
 }
 

@@ -1,0 +1,616 @@
+//! Background side of the shop import (T-095).
+//!
+//! Three jobs, all idempotent:
+//!
+//!   - [`run`] (`ShopImportRun`): read the shop's feed, write one
+//!     `shop_import_items` row per product, enqueue one
+//!     `ShopImportItem` each. On a daily sync it also archives works
+//!     whose product has gone from the shop.
+//!   - [`item`] (`ShopImportItem`): create or update the artwork for one
+//!     product. New works get their images copied into our bucket
+//!     (Wander doesn't hotlink shop images), embedded for visual search
+//!     and queued for moderation. Existing works only have price,
+//!     currency, availability and shop link refreshed — everything else
+//!     is the owner's once imported.
+//!   - [`sync_kickoff`] (`ShopSyncKickoff`, daily): start a sync run for
+//!     every shop with sync switched on.
+//!
+//! One product per job keeps each job well inside the Lambda timeout and
+//! means a retry only repeats the product that failed. An item that
+//! fails is marked `failed` with the reason and the run carries on; a
+//! re-import retries it (and re-tries images for works that ended up
+//! without one).
+
+use super::parse::{orient_sizes, parse_product};
+use super::{fetch_products, Platform, Product};
+use crate::jobs::{EnqueueOpts, JobEvent, JobsDeps};
+use crate::object_store::Retention;
+use std::collections::HashSet;
+use uuid::Uuid;
+
+const IMAGE_MAX_BYTES: usize = 10 * 1024 * 1024;
+
+#[derive(sqlx::FromRow)]
+struct RunRow {
+    trigger: String,
+    source_id: Uuid,
+    artist_id: Uuid,
+    platform: String,
+    shop_url: String,
+    currency: String,
+}
+
+/// `ShopImportRun`: read the feed and fan out one job per product.
+pub async fn run(deps: &JobsDeps, run_id: Uuid) -> anyhow::Result<()> {
+    let row: Option<RunRow> = sqlx::query_as(
+        r#"
+        SELECT r.trigger, s.id AS source_id, s.artist_id, s.platform,
+               s.shop_url, s.currency
+          FROM shop_import_runs r
+          JOIN shop_sources s ON s.id = r.source_id
+         WHERE r.id = $1 AND s.deleted_at IS NULL
+        "#,
+    )
+    .bind(run_id)
+    .fetch_optional(&deps.pool)
+    .await?;
+    let Some(row) = row else {
+        return Ok(()); // source disconnected since; nothing to do
+    };
+    // Claim the run atomically. A run left `running` with no items is
+    // one whose Lambda timed out while reading the shop: SQS redelivers
+    // it after the visibility timeout and it's safe to start again.
+    let claimed: Option<Uuid> = sqlx::query_scalar(
+        r#"
+        UPDATE shop_import_runs
+           SET status = 'running', started_at = now(), updated_at = now()
+         WHERE id = $1
+           AND (status = 'queued'
+                OR (status = 'running'
+                    AND started_at < now() - interval '5 minutes'
+                    AND NOT EXISTS (SELECT 1 FROM shop_import_items WHERE run_id = $1)))
+        RETURNING id
+        "#,
+    )
+    .bind(run_id)
+    .fetch_optional(&deps.pool)
+    .await?;
+    if claimed.is_none() {
+        return Ok(()); // already ran (duplicate delivery)
+    }
+
+    let platform = Platform::parse(&row.platform).unwrap_or(Platform::Bigcartel);
+    let products = match fetch_products(&deps.fetcher, platform, &row.shop_url, &row.currency).await
+    {
+        Ok((p, _)) => p,
+        Err(e) => {
+            finish(deps, run_id, "failed", Some(&e.to_string())).await?;
+            return Ok(());
+        }
+    };
+
+    let mut tx = deps.pool.begin().await?;
+    let mut item_ids = Vec::with_capacity(products.len());
+    for p in &products {
+        let id: Option<Uuid> = sqlx::query_scalar(
+            r#"
+            INSERT INTO shop_import_items (run_id, source_product_id, payload)
+            VALUES ($1, $2, $3)
+            ON CONFLICT (run_id, source_product_id) DO NOTHING
+            RETURNING id
+            "#,
+        )
+        .bind(run_id)
+        .bind(&p.source_product_id)
+        .bind(serde_json::to_value(p)?)
+        .fetch_optional(&mut *tx)
+        .await?;
+        if let Some(id) = id {
+            item_ids.push(id);
+        }
+    }
+    sqlx::query("UPDATE shop_import_runs SET total = $2, updated_at = now() WHERE id = $1")
+        .bind(run_id)
+        .bind(products.len() as i32)
+        .execute(&mut *tx)
+        .await?;
+
+    // A sync archives works whose product has left the shop. Skipped
+    // when the feed came back empty: an outage or a shop being rebuilt
+    // shouldn't take a whole page down.
+    if row.trigger == "sync" && !products.is_empty() {
+        let live: Vec<String> = products
+            .iter()
+            .map(|p| p.source_product_id.clone())
+            .collect::<HashSet<_>>()
+            .into_iter()
+            .collect();
+        sqlx::query(
+            r#"
+            UPDATE artworks
+               SET status = 'archived', updated_at = now()
+             WHERE shop_source_id = $1
+               AND artist_id = $2
+               AND deleted_at IS NULL
+               AND status <> 'archived'
+               AND NOT (shop_product_id = ANY($3))
+            "#,
+        )
+        .bind(row.source_id)
+        .bind(row.artist_id)
+        .bind(&live)
+        .execute(&mut *tx)
+        .await?;
+    }
+    sqlx::query("UPDATE shop_sources SET last_synced_at = now(), updated_at = now() WHERE id = $1")
+        .bind(row.source_id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+
+    for id in &item_ids {
+        deps.jobs
+            .enqueue(
+                JobEvent::ShopImportItem { item_id: *id },
+                EnqueueOpts {
+                    idempotency_key: Some(format!("shop_import_item:{id}")),
+                    ..Default::default()
+                },
+            )
+            .await?;
+    }
+    maybe_finish(deps, run_id).await?;
+    Ok(())
+}
+
+#[derive(sqlx::FromRow)]
+struct ItemRow {
+    status: String,
+    payload: serde_json::Value,
+    run_id: Uuid,
+    publish: bool,
+    source_id: Uuid,
+    artist_id: Uuid,
+    entity_type: String,
+}
+
+/// `ShopImportItem`: create or refresh the artwork for one product.
+pub async fn item(deps: &JobsDeps, item_id: Uuid) -> anyhow::Result<()> {
+    let row: Option<ItemRow> = sqlx::query_as(
+        r#"
+        SELECT i.status, i.payload, i.run_id, r.publish, s.id AS source_id,
+               s.artist_id, ar.entity_type
+          FROM shop_import_items i
+          JOIN shop_import_runs r ON r.id = i.run_id
+          JOIN shop_sources s ON s.id = r.source_id
+          JOIN artists ar ON ar.id = s.artist_id
+         WHERE i.id = $1 AND s.deleted_at IS NULL AND ar.deleted_at IS NULL
+        "#,
+    )
+    .bind(item_id)
+    .fetch_optional(&deps.pool)
+    .await?;
+    let Some(row) = row else {
+        return Ok(());
+    };
+    if row.status != "pending" {
+        return Ok(());
+    }
+    let product: Product = serde_json::from_value(row.payload.clone())?;
+
+    let outcome = match crate::shop_import::parse::skip_reason(&product) {
+        Some(reason) => Err(ItemError::skip(reason)),
+        None => import_one(deps, &row, &product).await,
+    };
+    let (status, artwork_id, error) = match outcome {
+        Ok((status, id)) => (status, Some(id), None),
+        Err(ItemError {
+            artwork_id,
+            message,
+            skipped,
+        }) => (
+            if skipped { "skipped" } else { "failed" },
+            artwork_id,
+            Some(message),
+        ),
+    };
+    sqlx::query(
+        "UPDATE shop_import_items SET status = $2, artwork_id = $3, error = $4, updated_at = now() WHERE id = $1",
+    )
+    .bind(item_id)
+    .bind(status)
+    .bind(artwork_id)
+    .bind(error)
+    .execute(&deps.pool)
+    .await?;
+    maybe_finish(deps, row.run_id).await?;
+    Ok(())
+}
+
+#[derive(sqlx::FromRow)]
+struct ExistingRow {
+    id: Uuid,
+    price_cents: Option<i64>,
+    currency: String,
+    availability: String,
+    external_url: Option<String>,
+    removed: bool,
+    has_image: bool,
+}
+
+struct ItemError {
+    artwork_id: Option<Uuid>,
+    message: String,
+    /// Not an error: the product isn't something to list (a book, a
+    /// gift card, a listing with no picture).
+    skipped: bool,
+}
+
+impl ItemError {
+    fn skip(reason: &str) -> Self {
+        ItemError {
+            artwork_id: None,
+            message: reason.to_string(),
+            skipped: true,
+        }
+    }
+}
+
+impl<E: std::fmt::Display> From<E> for ItemError {
+    fn from(e: E) -> Self {
+        ItemError {
+            artwork_id: None,
+            message: e.to_string(),
+            skipped: false,
+        }
+    }
+}
+
+async fn import_one(
+    deps: &JobsDeps,
+    row: &ItemRow,
+    p: &Product,
+) -> Result<(&'static str, Uuid), ItemError> {
+    let availability = if p.sold_out {
+        "sold"
+    } else if p.price_cents.is_some() {
+        "available"
+    } else {
+        "inquire"
+    };
+    let price_gbp =
+        crate::fx::compute_price_gbp_cents(&deps.pool, p.price_cents, &p.currency).await?;
+
+    let existing: Option<ExistingRow> = sqlx::query_as(
+        r#"
+        SELECT a.id, a.price_cents, a.currency, a.availability, a.external_url,
+               a.removed_by_admin_at IS NOT NULL AS removed,
+               EXISTS (SELECT 1 FROM artwork_images ai WHERE ai.artwork_id = a.id AND ai.is_primary)
+                   AS has_image
+          FROM artworks a
+         WHERE a.shop_source_id = $1 AND a.shop_product_id = $2 AND a.deleted_at IS NULL
+        "#,
+    )
+    .bind(row.source_id)
+    .bind(&p.source_product_id)
+    .fetch_optional(&deps.pool)
+    .await?;
+
+    if let Some(ExistingRow {
+        id,
+        price_cents: price,
+        currency,
+        availability: avail,
+        external_url: link,
+        removed,
+        has_image,
+    }) = existing
+    {
+        if removed {
+            return Ok(("unchanged", id)); // Wander removed it; leave it alone
+        }
+        let changed = price != p.price_cents
+            || currency != p.currency
+            || avail != availability
+            || link != p.url;
+        if changed {
+            sqlx::query(
+                r#"
+                UPDATE artworks
+                   SET price_cents = $2, currency = $3, availability = $4,
+                       external_url = $5, price_gbp_cents = $6, updated_at = now()
+                 WHERE id = $1
+                "#,
+            )
+            .bind(id)
+            .bind(p.price_cents)
+            .bind(&p.currency)
+            .bind(availability)
+            .bind(&p.url)
+            .bind(price_gbp)
+            .execute(&deps.pool)
+            .await?;
+        }
+        if !has_image {
+            attach_images(deps, row.artist_id, id, p, None)
+                .await
+                .map_err(|e| ItemError {
+                    artwork_id: Some(id),
+                    message: e.to_string(),
+                    skipped: false,
+                })?;
+            return Ok(("updated", id));
+        }
+        return Ok((if changed { "updated" } else { "unchanged" }, id));
+    }
+
+    if p.image_urls.is_empty() {
+        return Err(ItemError::skip("No picture in the shop listing"));
+    }
+    let parsed = parse_product(p);
+    // A credit only makes sense on a gallery's page; on an artist's own
+    // page the owner made the work.
+    let creator = if row.entity_type == "gallery" {
+        parsed.creator_name.clone()
+    } else {
+        None
+    };
+    let status = if row.publish { "published" } else { "draft" };
+
+    let inserted: Option<Uuid> = sqlx::query_scalar(
+        r#"
+        INSERT INTO artworks (
+            artist_id, title, description, year_created, medium, medium_category,
+            price_cents, currency, availability, external_url, status, price_gbp_cents,
+            creator_name, shop_source_id, shop_product_id, published_at
+        )
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
+                CASE WHEN $11 = 'published' THEN now() END)
+        ON CONFLICT (shop_source_id, shop_product_id)
+            WHERE shop_source_id IS NOT NULL AND deleted_at IS NULL
+            DO NOTHING
+        RETURNING id
+        "#,
+    )
+    .bind(row.artist_id)
+    .bind(&parsed.title)
+    .bind(&parsed.description)
+    .bind(parsed.year_created)
+    .bind(&parsed.medium)
+    .bind(parsed.medium_category)
+    .bind(p.price_cents)
+    .bind(&p.currency)
+    .bind(availability)
+    .bind(&p.url)
+    .bind(status)
+    .bind(price_gbp)
+    .bind(&creator)
+    .bind(row.source_id)
+    .bind(&p.source_product_id)
+    .fetch_optional(&deps.pool)
+    .await?;
+    let Some(id) = inserted else {
+        // Lost a race with a parallel run for the same product; the
+        // other run owns the images.
+        let id: Uuid = sqlx::query_scalar(
+            "SELECT id FROM artworks WHERE shop_source_id = $1 AND shop_product_id = $2 AND deleted_at IS NULL",
+        )
+        .bind(row.source_id)
+        .bind(&p.source_product_id)
+        .fetch_one(&deps.pool)
+        .await?;
+        return Ok(("unchanged", id));
+    };
+
+    attach_images(deps, row.artist_id, id, p, Some(&parsed.sizes_cm))
+        .await
+        .map_err(|e| ItemError {
+            artwork_id: Some(id),
+            message: e.to_string(),
+            skipped: false,
+        })?;
+    Ok(("created", id))
+}
+
+/// Copy the product's images into our bucket and attach them. The first
+/// is primary: it's embedded for visual search and, when `sizes_cm` is
+/// given, orients the written sizes into the artwork's dimensions.
+async fn attach_images(
+    deps: &JobsDeps,
+    artist_id: Uuid,
+    artwork_id: Uuid,
+    p: &Product,
+    sizes_cm: Option<&[f64]>,
+) -> anyhow::Result<()> {
+    if p.image_urls.is_empty() {
+        anyhow::bail!("the product has no images");
+    }
+    let mut attached = 0;
+    let mut last_err = None;
+    for (i, url) in p.image_urls.iter().enumerate() {
+        let got = match deps.fetcher.get(url, IMAGE_MAX_BYTES).await {
+            Ok(g) => g,
+            Err(e) => {
+                last_err = Some(format!("image {}: {e}", i + 1));
+                continue;
+            }
+        };
+        let Some((mime, ext)) = image_type(&got.content_type, &got.bytes) else {
+            last_err = Some(format!("image {}: not a JPEG, PNG or WebP", i + 1));
+            continue;
+        };
+        let wh = crate::images::probe_image_dimensions(&got.bytes);
+        let key = format!("uploads/shop/{artist_id}/{artwork_id}-{i}.{ext}");
+        let is_primary = attached == 0;
+        if is_primary {
+            // Embed before the bytes move into the store.
+            if deps.embedder.enabled() {
+                let v = deps
+                    .embedder
+                    .embed_image_from_bytes(mime, &got.bytes)
+                    .await?;
+                crate::artwork_embeddings::write(
+                    &deps.pool,
+                    artwork_id,
+                    deps.embedder.model_name(),
+                    deps.embedder.model_version(),
+                    &v,
+                )
+                .await?;
+            }
+        }
+        deps.object_store.put(&key, got.bytes, mime).await?;
+        deps.object_store
+            .set_retention(&key, Retention::Attached)
+            .await?;
+        let image_id: Uuid = sqlx::query_scalar(
+            r#"
+            INSERT INTO artwork_images (artwork_id, s3_key, width, height, is_primary, display_order)
+            VALUES ($1, $2, $3, $4, $5, $6)
+            RETURNING id
+            "#,
+        )
+        .bind(artwork_id)
+        .bind(&key)
+        .bind(wh.map(|(w, _)| w as i32))
+        .bind(wh.map(|(_, h)| h as i32))
+        .bind(is_primary)
+        .bind(i as i32)
+        .fetch_one(&deps.pool)
+        .await?;
+        deps.jobs
+            .enqueue(
+                JobEvent::ArtworkImageModerate {
+                    artwork_image_id: image_id,
+                },
+                EnqueueOpts {
+                    idempotency_key: Some(format!("moderate:artwork_image:{image_id}")),
+                    ..Default::default()
+                },
+            )
+            .await?;
+        if is_primary {
+            if let Some(sizes) = sizes_cm {
+                if let Some((w, h, d)) = orient_sizes(sizes, wh) {
+                    let mut dims = serde_json::json!({"unit": "cm", "width": w, "height": h});
+                    if let Some(d) = d {
+                        dims["depth"] = serde_json::json!(d);
+                    }
+                    sqlx::query("UPDATE artworks SET dimensions = $2 WHERE id = $1")
+                        .bind(artwork_id)
+                        .bind(dims)
+                        .execute(&deps.pool)
+                        .await?;
+                }
+            }
+        }
+        attached += 1;
+    }
+    if attached == 0 {
+        anyhow::bail!(last_err.unwrap_or_else(|| "no usable images".into()));
+    }
+    Ok(())
+}
+
+/// Trust the bytes over the header: shops sometimes serve JPEGs as
+/// `application/octet-stream`.
+fn image_type(content_type: &str, bytes: &[u8]) -> Option<(&'static str, &'static str)> {
+    if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        Some(("image/jpeg", "jpg"))
+    } else if bytes.starts_with(b"\x89PNG") {
+        Some(("image/png", "png"))
+    } else if bytes.len() > 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        Some(("image/webp", "webp"))
+    } else {
+        let _ = content_type;
+        None
+    }
+}
+
+async fn maybe_finish(deps: &JobsDeps, run_id: Uuid) -> anyhow::Result<()> {
+    sqlx::query(
+        r#"
+        UPDATE shop_import_runs r
+           SET status = 'done', finished_at = now(), updated_at = now()
+         WHERE r.id = $1 AND r.status = 'running'
+           AND NOT EXISTS (
+               SELECT 1 FROM shop_import_items i WHERE i.run_id = r.id AND i.status = 'pending'
+           )
+        "#,
+    )
+    .bind(run_id)
+    .execute(&deps.pool)
+    .await?;
+    Ok(())
+}
+
+async fn finish(
+    deps: &JobsDeps,
+    run_id: Uuid,
+    status: &str,
+    error: Option<&str>,
+) -> anyhow::Result<()> {
+    sqlx::query(
+        "UPDATE shop_import_runs SET status = $2, error = $3, finished_at = now(), updated_at = now() WHERE id = $1",
+    )
+    .bind(run_id)
+    .bind(status)
+    .bind(error)
+    .execute(&deps.pool)
+    .await?;
+    Ok(())
+}
+
+/// Start a run for a source. Used by the studio import endpoint and
+/// the daily kickoff. Returns the run id.
+pub async fn start_run(
+    pool: &crate::db::Pool,
+    jobs: &crate::jobs::JobsBackend,
+    source_id: Uuid,
+    trigger: &str,
+    publish: bool,
+) -> anyhow::Result<Uuid> {
+    let run_id: Uuid = sqlx::query_scalar(
+        "INSERT INTO shop_import_runs (source_id, trigger, publish) VALUES ($1, $2, $3) RETURNING id",
+    )
+    .bind(source_id)
+    .bind(trigger)
+    .bind(publish)
+    .fetch_one(pool)
+    .await?;
+    jobs.enqueue(
+        JobEvent::ShopImportRun { run_id },
+        EnqueueOpts {
+            idempotency_key: Some(format!("shop_import_run:{run_id}")),
+            ..Default::default()
+        },
+    )
+    .await?;
+    Ok(run_id)
+}
+
+/// `ShopSyncKickoff`: one sync run per shop with sync on, at most one a
+/// day each (a run already queued or running today is left alone).
+pub async fn sync_kickoff(deps: &JobsDeps) -> anyhow::Result<()> {
+    let sources: Vec<(Uuid, bool)> = sqlx::query_as(
+        r#"
+        SELECT s.id, s.publish_new
+          FROM shop_sources s
+          JOIN artists ar ON ar.id = s.artist_id
+         WHERE s.deleted_at IS NULL AND s.sync_enabled AND ar.deleted_at IS NULL
+           AND NOT EXISTS (
+               SELECT 1 FROM shop_import_runs r
+                WHERE r.source_id = s.id
+                  AND (r.status = 'queued'
+                       OR (r.status = 'running' AND r.started_at > now() - interval '30 minutes')
+                       OR r.created_at > now() - interval '20 hours')
+           )
+        "#,
+    )
+    .fetch_all(&deps.pool)
+    .await?;
+    for (source_id, publish_new) in sources {
+        start_run(&deps.pool, &deps.jobs, source_id, "sync", publish_new).await?;
+    }
+    Ok(())
+}

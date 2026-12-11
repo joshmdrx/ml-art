@@ -186,6 +186,15 @@ data "aws_iam_policy_document" "jobs_lambda" {
     resources = ["${var.artworks_bucket_arn}/*", "${var.uploads_bucket_arn}/*"]
   }
 
+  # T-095 — the shop importer PUTs images with an `x-amz-tagging`
+  # header and retags them `attached`; both need PutObjectTagging (same
+  # as the api role, T-089). Apply before deploying the jobs Lambda.
+  statement {
+    sid       = "S3TagUploads"
+    actions   = ["s3:PutObjectTagging"]
+    resources = ["${var.uploads_bucket_arn}/*"]
+  }
+
   # Rekognition — image moderation handler (T-008).
   statement {
     sid       = "Rekognition"
@@ -362,6 +371,22 @@ resource "aws_cloudwatch_event_target" "drafts_expire_kickoff_sqs" {
   })
 }
 
+resource "aws_cloudwatch_event_rule" "shop_sync_kickoff" {
+  name                = "${var.name_prefix}-shop-sync-kickoff"
+  description         = "T-095 - daily re-read of connected shops (prices, sold status)."
+  schedule_expression = "cron(0 4 * * ? *)" # 04:00 UTC daily
+}
+
+resource "aws_cloudwatch_event_target" "shop_sync_kickoff_sqs" {
+  rule      = aws_cloudwatch_event_rule.shop_sync_kickoff.name
+  target_id = "jobs-queue"
+  arn       = aws_sqs_queue.main.arn
+  input = jsonencode({
+    kind    = "shop_sync_kickoff"
+    payload = {}
+  })
+}
+
 resource "aws_sqs_queue_policy" "events_send_to_jobs" {
   queue_url = aws_sqs_queue.main.url
   policy = jsonencode({
@@ -379,6 +404,7 @@ resource "aws_sqs_queue_policy" "events_send_to_jobs" {
           "aws:SourceArn" = [
             aws_cloudwatch_event_rule.new_works_digest_kickoff.arn,
             aws_cloudwatch_event_rule.drafts_expire_kickoff.arn,
+            aws_cloudwatch_event_rule.shop_sync_kickoff.arn,
           ]
         }
       }

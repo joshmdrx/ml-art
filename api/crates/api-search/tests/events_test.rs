@@ -341,6 +341,9 @@ async fn handle_event_log_writes_row_to_events_table(pool: PgPool) {
         anon_cookie_secret: "test-cookie-secret".to_string(),
         reply_email_domain: "reply.test.example.com".to_string(),
         jobs: JobsBackend::for_tests(),
+        fetcher: ml_art_core::safe_fetch::Fetcher::fixed(Default::default()),
+        object_store: ml_art_core::object_store::ObjectStore::for_tests("uploads"),
+        embedder: ml_art_core::embedder::Embedder::disabled(pool.clone()),
     };
     let anon_id = Uuid::new_v4();
     let event = JobEvent::EventLog {

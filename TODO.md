@@ -11,6 +11,20 @@ if the item was dropped, with a one-line reason.
 
 ## Now (active build)
 
+### `T-095` Shop import + gallery artist credits — built, not deployed
+
+Design + reasoning: `decisions.md` 2026-12-11. First user: GALLERY46 (Martin said yes on 9 Dec; ~420 works on Big Cartel).
+
+- ✅ `artworks.creator_name` (0040, in `search_tsv`): "by Isabella Dyson · at GALLERY46" on cards, artwork + preview pages; Artist field in the edit modal for gallery pages
+- ✅ `/studio/import`: paste a shop or website → preview (platform, count, samples with parsed artist/price) → import as drafts or live, rights box required → progress → "Publish imported works"
+- ✅ Reads public feeds only: Big Cartel `/products.json`, Shopify `/products.json` (paged), WooCommerce Store API; a website linking to a `*.bigcartel.com` / `*.myshopify.com` shop is followed. SSRF-safe fetcher (`core::safe_fetch`)
+- ✅ Jobs: `ShopImportRun` (fan-out) → `ShopImportItem` per product (copy images into our bucket, embed, queue moderation); books/gift cards/merch and picture-less listings skipped. Tables `shop_sources`, `shop_import_runs`, `shop_import_items` (0041–0042), `artworks.shop_source_id/shop_product_id` (0043)
+- ✅ Daily sync (opt-in): `ShopSyncKickoff` (EventBridge 04:00 UTC) refreshes price, currency, availability, shop link; archives works whose listing is gone; owner's edits to other fields kept
+- ⏳ Prod rollout: apply 0040–0043 via psql → `terraform apply` (jobs module: shop-sync rule, queue policy, `s3:PutObjectTagging` for the jobs role) → deploy api + jobs + web
+- ⏳ GALLERY46: create the draft page (entity_type gallery, consent note quoting Martin), import from `gallery46shop.bigcartel.com`, check, mint preview link
+- ⏳ E2E for `/studio/import` (see register)
+- Not covered: Squarespace / Wix / Etsy / Artsy (no public feed; Etsy needs an API key); per-work artist pages for gallery-credited artists (credit is plain text); a run whose item jobs reach the DLQ shows "stopped before finishing" after 30 min rather than retrying itself
+
 ### `T-093` Trust & safety baseline — policies, reporting, moderation, recorded acceptance — built, not deployed
 
 Design + reasoning: `decisions.md` 2026-11-27.

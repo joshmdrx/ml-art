@@ -89,7 +89,7 @@ async fn main() -> Result<(), Error> {
     let backend = JobsBackend::sqs(sqs_client, queue_url);
 
     let deps = Arc::new(JobsDeps {
-        pool,
+        pool: pool.clone(),
         geocoder: GeocodingClient::from_env(),
         emails: EmailClient::from_env(),
         moderation: ModerationClient::from_env(),
@@ -97,6 +97,23 @@ async fn main() -> Result<(), Error> {
         anon_cookie_secret: cfg.anon_cookie_secret.clone(),
         reply_email_domain: cfg.reply_email_domain.clone(),
         jobs: backend,
+        // T-095 — shop import: fetch feeds/images, store, embed.
+        fetcher: ml_art_core::safe_fetch::Fetcher::new(),
+        object_store: ml_art_core::object_store::ObjectStore::new(
+            cfg.uploads_bucket.clone(),
+            cfg.uploads_public_url_prefix.clone(),
+            cfg.s3_endpoint_url.clone(),
+            cfg.s3_region.clone(),
+            cfg.s3_access_key.clone(),
+            cfg.s3_secret_key.clone(),
+        )
+        .await,
+        embedder: ml_art_core::embedder::Embedder::new(
+            pool,
+            cfg.jina_api_key.clone(),
+            cfg.embedding_model_name.clone(),
+            cfg.embedding_model_version.clone(),
+        ),
     });
 
     info!("jobs-lambda init complete; entering handler loop");

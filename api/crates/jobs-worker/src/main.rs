@@ -58,6 +58,22 @@ async fn main() -> anyhow::Result<()> {
         anon_cookie_secret: cfg.anon_cookie_secret.clone(),
         reply_email_domain: cfg.reply_email_domain.clone(),
         jobs: backend,
+        fetcher: ml_art_core::safe_fetch::Fetcher::new(),
+        object_store: ml_art_core::object_store::ObjectStore::new(
+            cfg.uploads_bucket.clone(),
+            cfg.uploads_public_url_prefix.clone(),
+            cfg.s3_endpoint_url.clone(),
+            cfg.s3_region.clone(),
+            cfg.s3_access_key.clone(),
+            cfg.s3_secret_key.clone(),
+        )
+        .await,
+        embedder: ml_art_core::embedder::Embedder::new(
+            pool.clone(),
+            cfg.jina_api_key.clone(),
+            cfg.embedding_model_name.clone(),
+            cfg.embedding_model_version.clone(),
+        ),
     };
 
     info!(

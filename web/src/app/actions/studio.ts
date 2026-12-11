@@ -13,6 +13,12 @@ import {
   createStudioLocation,
   deleteStudioArtwork,
   deleteStudioLocation,
+  disconnectStudioShop,
+  getStudioShop,
+  importStudioShop,
+  patchStudioShop,
+  previewStudioShop,
+  publishStudioShopDrafts,
   getStripeOnboardingLink,
   getStudioArtwork,
   listStudioLocations,
@@ -26,6 +32,9 @@ import {
   type CreateLocationBody,
   type PatchArtworkBody,
   type PatchLocationBody,
+  type ShopPreview,
+  type ShopResult,
+  type ShopStatus,
   type StudioArtist,
   type StudioArtworkDetail,
   type StudioArtworkSummary,
@@ -194,4 +203,48 @@ export async function shipOrder(
   revalidatePath("/studio/orders");
   revalidatePath(`/studio/orders/${id}`);
   return ack;
+}
+
+// ── Shop import (T-095) ─────────────────────────────────────────────────
+
+/** Read a shop's public feed and return what an import would bring in. */
+export async function previewShop(url: string): Promise<ShopResult<ShopPreview>> {
+  return await previewStudioShop(url);
+}
+
+/** Save the shop and start importing. The import runs in the background;
+ * poll `loadShopStatus` for progress. */
+export async function importShop(body: {
+  url: string;
+  rights_confirmed: boolean;
+  sync_enabled: boolean;
+  publish: boolean;
+}): Promise<ShopResult<{ run_id: string }>> {
+  const res = await importStudioShop(body);
+  revalidatePath("/studio/import");
+  return res;
+}
+
+export async function loadShopStatus(): Promise<ShopStatus | null> {
+  return await getStudioShop({ cache: "no-store" });
+}
+
+export async function setShopSync(sync_enabled: boolean): Promise<ShopResult<null>> {
+  const res = await patchStudioShop({ sync_enabled });
+  revalidatePath("/studio/import");
+  return res;
+}
+
+export async function disconnectShop(): Promise<ShopResult<null>> {
+  const res = await disconnectStudioShop();
+  revalidatePath("/studio/import");
+  return res;
+}
+
+/** Publish every imported draft that has a picture. */
+export async function publishShopDrafts(): Promise<ShopResult<{ published: number }>> {
+  const res = await publishStudioShopDrafts();
+  revalidatePath("/studio");
+  revalidatePath("/studio/import");
+  return res;
 }

@@ -36,6 +36,8 @@ pub mod object_store;
 pub mod policies;
 pub mod preview_token;
 pub mod reply_address;
+pub mod safe_fetch;
+pub mod shop_import;
 pub mod stripe;
 pub mod telemetry;
 pub mod user_profile;

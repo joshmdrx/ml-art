@@ -46,6 +46,8 @@ export function StudioSidebar({
   const items: Item[] = [
     { href: "/studio", label: "Portfolio", exact: true },
     { href: "/studio/series", label: "Series" },
+    // T-095 — bring works in from the page's online shop.
+    { href: "/studio/import", label: "Import" },
     { href: "/studio/inquiries", label: "Inquiries", count: unreadInquiries },
     { href: "/studio/orders", label: "Orders" },
     { href: "/studio/settings", label: "Settings" },

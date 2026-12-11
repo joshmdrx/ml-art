@@ -64,6 +64,9 @@ pub struct AppState {
     /// `jobs-worker` (locally) or a Lambda (in prod) consumes them.
     /// See `core::jobs` and `decisions.md` 2026-05-29.
     pub jobs: JobsBackend,
+    /// T-095 — SSRF-safe HTTP for the shop-import preview. Tests use
+    /// `Fetcher::fixed`.
+    pub fetcher: ml_art_core::safe_fetch::Fetcher,
 }
 
 /// Build the full Axum router for this binary. Used by both the runtime
@@ -299,6 +302,25 @@ pub fn build_app(state: Arc<AppState>) -> Router {
         // this artist's work can be seen in person. Public listing on
         // the artist profile only includes geocoded rows; the studio
         // sees all of them, including "Locating…" placeholders.
+        // ── Shop import (T-095). Read a shop's public product feed,
+        // import its works, optionally keep them in sync daily.
+        .route(
+            "/v1/studio/shop",
+            get(studio::shop::status)
+                .patch(studio::shop::patch)
+                .delete(studio::shop::disconnect),
+        )
+        // Both read a shop over the network on the caller's say-so, so
+        // they share the search limiter (per user/IP, per minute).
+        .route(
+            "/v1/studio/shop/preview",
+            post(studio::shop::preview).layer(from_fn_with_state(limiters.clone(), search_limit)),
+        )
+        .route(
+            "/v1/studio/shop/import",
+            post(studio::shop::import).layer(from_fn_with_state(limiters.clone(), search_limit)),
+        )
+        .route("/v1/studio/shop/publish", post(studio::shop::publish))
         .route(
             "/v1/studio/locations",
             get(studio::locations::list).post(studio::locations::create),

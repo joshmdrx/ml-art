@@ -46,6 +46,9 @@ fn make_deps(pool: PgPool) -> JobsDeps {
         // In-memory backend captures enqueued events from the kickoff
         // handler so we can assert on what got fanned out.
         jobs: JobsBackend::for_tests(),
+        fetcher: ml_art_core::safe_fetch::Fetcher::fixed(Default::default()),
+        object_store: ml_art_core::object_store::ObjectStore::for_tests("uploads"),
+        embedder: ml_art_core::embedder::Embedder::disabled(pool.clone()),
     }
 }
 

@@ -71,6 +71,7 @@ async fn main() -> anyhow::Result<()> {
         cfg: cfg.clone(),
         object_store,
         jobs,
+        fetcher: ml_art_core::safe_fetch::Fetcher::new(),
     });
     let app = build_app(state);
 

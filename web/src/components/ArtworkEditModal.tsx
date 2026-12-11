@@ -74,6 +74,8 @@ type Target = string | "new" | null;
 
 interface Props {
   artistDisplayName: string;
+  /** T-095 — gallery pages credit each work's artist. */
+  isGallery?: boolean;
   open: boolean;
   target: Target;
   /** Fired after every successful write (create / edit / image
@@ -94,6 +96,7 @@ type LoadState =
 
 export function ArtworkEditModal({
   artistDisplayName,
+  isGallery = false,
   open,
   target,
   onSaved,
@@ -190,6 +193,7 @@ export function ArtworkEditModal({
             <ArtworkForm
               detail={load.detail}
               artistDisplayName={artistDisplayName}
+              isGallery={isGallery}
               onSaved={(detail, closeAfter) => {
                 // Two paths, mutually exclusive:
                 //  - closeAfter=true (edit Save): close the modal.
@@ -231,11 +235,13 @@ export function ArtworkEditModal({
 function ArtworkForm({
   detail,
   artistDisplayName,
+  isGallery,
   onSaved,
   onDeleted,
 }: {
   detail: StudioArtworkDetail | null;
   artistDisplayName: string;
+  isGallery: boolean;
   /** Called after a successful save (or in-modal image change).
    * `closeAfter=true` tells the parent to close; falsy lifts state in
    * place. Default-false because the riskier behaviour (closing) must
@@ -352,6 +358,9 @@ function ArtworkForm({
   const soldOnline = detail?.editions_sold_online ?? 0;
   // T-093 — AI disclosure (content policy: AI work is allowed, labelled).
   const [madeWithAi, setMadeWithAi] = useState(detail?.made_with_ai ?? false);
+  // T-095 — artist credit, for gallery pages (or a work that has one).
+  const [creatorName, setCreatorName] = useState(detail?.creator_name ?? "");
+  const showCreator = isGallery || !!detail?.creator_name;
   const [weightError, setWeightError] = useState<string | null>(null);
   const [editionError, setEditionError] = useState<string | null>(null);
 
@@ -465,6 +474,7 @@ function ArtworkForm({
     return {
       ...(selling ?? {}),
       made_with_ai: madeWithAi,
+      ...(showCreator ? { creator_name: creatorName.trim() || null } : {}),
       // UK-only shipping for v1 — every listing ships from the UK.
       ships_from_country: "GB",
       title: title.trim() || null,
@@ -583,6 +593,7 @@ function ArtworkForm({
               | "not_for_sale"
               | "inquire",
             external_url: normalizeWebsiteUrl(externalUrl) ?? undefined,
+            creator_name: showCreator ? creatorName.trim() || undefined : undefined,
           });
           toast.success("Artwork created — add an image below.");
           // Lift to "ready with detail" so image management activates.
@@ -604,6 +615,8 @@ function ArtworkForm({
             editions_sold_online: 0,
             made_with_ai: false,
             removed_by_admin: false,
+            creator_name: showCreator ? creatorName.trim() || null : null,
+            from_shop: false,
           });
         } else {
           const updated = await patchArtwork(detail!.id, buildBody(parsedPrice, selling));
@@ -682,6 +695,21 @@ function ArtworkForm({
           className="w-full bg-background border border-border px-3 py-2 text-sm focus:outline-none focus:border-foreground"
         />
       </Field>
+
+      {showCreator && (
+        <Field
+          label="Artist"
+          hint="Who made this work. Shown as “by [artist] · at [your gallery]”."
+        >
+          <input
+            type="text"
+            value={creatorName}
+            onChange={(e) => setCreatorName(e.target.value)}
+            maxLength={200}
+            className="w-full bg-background border border-border px-3 py-2 text-sm focus:outline-none focus:border-foreground"
+          />
+        </Field>
+      )}
 
       {/* T-073 — category is the canonical taxonomy bucket (filterable).
           Materials underneath is free text for the specifics. Display
