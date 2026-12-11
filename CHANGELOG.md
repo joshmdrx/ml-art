@@ -18,6 +18,24 @@ sold status in step and archives delisted works. New
 in the edit modal. Migrations 0040–0043. Rationale: `decisions.md`
 2026-12-11.
 
+## 2026-12-11 — T-094: CI checks fixed (series tests, MinIO image)
+
+Two checks had been failing on main and on every PR:
+
+- **`api` / integration tests.** `series_test.rs` predated the
+  `blue-period` series that T-069 added to the shared seed fixture for E2E
+  spec 42, so three tests saw an extra series (and "Blue Period" collided
+  on its first create). The tests now compare exact slug sets that include
+  the seeded series, and the collision test also checks that a seeded slug
+  409s.
+- **`e2e`.** `bitnami/minio:latest` no longer exists, and neither do
+  `minio/minio` or `minio/mc` (MinIO Inc. stopped publishing images). CI now
+  runs the community fork `pgsty/minio`, pinned by tag and digest, through
+  `docker run`, because service containers can't take the `server /data`
+  command. Bucket setup now matches `minio_init` in
+  `docker-compose.dev.yml`: `uploads` is publicly readable as well as
+  `artworks`, where the old bitnami setup kept it private.
+
 ## 2026-12-06 — T-094: Fewer cold starts — keep-warm pings, lazy Neon connect
 
 EventBridge now pings the web, api and jobs Lambdas every 5 minutes
@@ -39,24 +57,6 @@ declared search engines and link-preview bots (`web_declared_crawlers`)
 and OG images. `ElevenlabsCrawler` (~1.9k artwork loads in 3 days) is
 added to the blocked-bots set and robots.txt. `deploy-web.sh`'s pre-check
 curl now sends `sec-fetch-mode` like `smoke-prod.sh`.
-
-## 2026-12-11 — T-094: CI checks fixed (series tests, MinIO image)
-
-Two checks had been failing on main and on every PR:
-
-- **`api` / integration tests.** `series_test.rs` predated the
-  `blue-period` series that T-069 added to the shared seed fixture for E2E
-  spec 42, so three tests saw an extra series (and "Blue Period" collided
-  on its first create). The tests now compare exact slug sets that include
-  the seeded series, and the collision test also checks that a seeded slug
-  409s.
-- **`e2e`.** `bitnami/minio:latest` no longer exists, and neither do
-  `minio/minio` or `minio/mc` (MinIO Inc. stopped publishing images). CI now
-  runs the community fork `pgsty/minio`, pinned by tag and digest, through
-  `docker run`, because service containers can't take the `server /data`
-  command. Bucket setup now matches `minio_init` in
-  `docker-compose.dev.yml`: `uploads` is publicly readable as well as
-  `artworks`, where the old bitnami setup kept it private.
 
 ## 2026-11-20 — T-091: Site copy matches the live marketplace
 
