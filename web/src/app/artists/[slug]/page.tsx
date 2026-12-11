@@ -192,7 +192,11 @@ export default async function ArtistPage({
         {/* Where to see this work — Mapbox GL embed (T-038 G4). The
             component returns null when there are no locations, so the
             section disappears entirely for artists without any. */}
-        <ArtistLocationsMap locations={locations} artistSlug={artist.slug} />
+        <ArtistLocationsMap
+          locations={locations}
+          artistSlug={artist.slug}
+          listedBy={artist.entity_type === "gallery" ? "gallery" : "artist"}
+        />
 
         {/* Statement (optional). T-085 — heading swaps for galleries;
             the field itself is shared. */}

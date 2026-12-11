@@ -31,6 +31,8 @@ interface Props {
   creators: CreatorCount[];
 }
 
+/** Artist chips shown before "All N artists". */
+const CHIPS_FOLDED = 12;
 const GRID = "grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6 md:gap-8";
 const CHIP =
   "px-3 py-1 text-sm border transition-colors aria-pressed:bg-foreground aria-pressed:text-background aria-pressed:border-foreground";
@@ -43,6 +45,7 @@ export function ProfileWorks({ source, initialItems, initialCursor, total, creat
   // True while a filter change is loading (dims the grid); false while
   // "Show more" appends.
   const [replacing, setReplacing] = useState(false);
+  const [allChips, setAllChips] = useState(false);
   // Drops a response that arrives after the visitor has picked another
   // artist.
   const request = useRef(0);
@@ -95,7 +98,10 @@ export function ProfileWorks({ source, initialItems, initialCursor, total, creat
           >
             All <span className="opacity-60">{total}</span>
           </button>
-          {creators.map((c) => (
+          {(allChips
+            ? creators
+            : creators.filter((c, i) => i < CHIPS_FOLDED || c.name === creator)
+          ).map((c) => (
             <button
               key={c.name}
               type="button"
@@ -106,6 +112,16 @@ export function ProfileWorks({ source, initialItems, initialCursor, total, creat
               {c.name} <span className="opacity-60">{c.count}</span>
             </button>
           ))}
+          {creators.length > CHIPS_FOLDED && (
+            <button
+              type="button"
+              aria-expanded={allChips}
+              onClick={() => setAllChips((v) => !v)}
+              className="px-3 py-1 text-sm underline hover:no-underline"
+            >
+              {allChips ? "Fewer artists" : `All ${creators.length} artists`}
+            </button>
+          )}
         </div>
       )}
 

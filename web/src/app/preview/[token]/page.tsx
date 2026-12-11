@@ -129,6 +129,7 @@ export default async function PreviewPage({ params }: { params: Params }) {
           locations={locations}
           artistSlug={artist.slug}
           showFullMapLink={false}
+          listedBy={artist.entity_type === "gallery" ? "gallery" : "artist"}
         />
 
         {artist.artist_statement && (

@@ -37,6 +37,8 @@ interface Props {
   /** T-086 — `false` hides the "See on full map" link. The private
    * preview page uses it: a draft has no pins on the public map. */
   showFullMapLink?: boolean;
+  /** T-095 — who put these locations up: "gallery" on a gallery's page. */
+  listedBy?: "artist" | "gallery";
 }
 
 const MAPBOX_TOKEN = process.env.NEXT_PUBLIC_MAPBOX_TOKEN;
@@ -45,6 +47,7 @@ export function ArtistLocationsMap({
   locations,
   artistSlug,
   showFullMapLink = true,
+  listedBy = "artist",
 }: Props) {
   const safe = locations ?? [];
   if (safe.length === 0) return null;
@@ -53,10 +56,12 @@ export function ArtistLocationsMap({
     : null;
 
   if (!MAPBOX_TOKEN) {
-    return <LocationsListFallback locations={safe} fullMapHref={fullMapHref} />;
+    return (
+      <LocationsListFallback locations={safe} fullMapHref={fullMapHref} listedBy={listedBy} />
+    );
   }
 
-  return <MapboxMap locations={safe} fullMapHref={fullMapHref} />;
+  return <MapboxMap locations={safe} fullMapHref={fullMapHref} listedBy={listedBy} />;
 }
 
 function SectionHeading({ fullMapHref }: { fullMapHref: string | null }) {
@@ -82,9 +87,11 @@ function SectionHeading({ fullMapHref }: { fullMapHref: string | null }) {
 function MapboxMap({
   locations,
   fullMapHref,
+  listedBy,
 }: {
   locations: PublicArtistLocation[];
   fullMapHref: string | null;
+  listedBy: string;
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -125,7 +132,7 @@ function MapboxMap({
         map.addControl(new mapboxgl.NavigationControl({ showCompass: false }));
 
         for (const loc of locations) {
-          const popupHtml = renderPopupHtml(loc);
+          const popupHtml = renderPopupHtml(loc, listedBy);
           const popup = new mapboxgl.Popup({
             offset: 18,
             closeButton: true,
@@ -155,7 +162,7 @@ function MapboxMap({
       cancelled = true;
       map?.remove();
     };
-  }, [locations]);
+  }, [locations, listedBy]);
 
   if (error) {
     return (
@@ -177,7 +184,7 @@ function MapboxMap({
         className="h-64 md:h-80 w-full border border-border bg-surface"
       />
       <p className="mt-2 text-xs text-muted">
-        Listed by the artist.
+        Listed by the {listedBy}.
       </p>
     </section>
   );
@@ -186,7 +193,7 @@ function MapboxMap({
 /** Returns a sanitized HTML string for a Mapbox popup. We assemble it
  * by hand because Mapbox popups accept HTML strings, not React. Each
  * field is escaped via `escapeHtml`. */
-function renderPopupHtml(loc: PublicArtistLocation): string {
+function renderPopupHtml(loc: PublicArtistLocation, listedBy: string): string {
   const kindLabel = loc.kind === "gallery" ? "Gallery" : "Studio";
   const linkLine = loc.website_url
     ? `<a href="${escapeAttr(loc.website_url)}" target="_blank" rel="noopener noreferrer" style="text-decoration: underline; display: block; margin-top: 6px;">Visit website ↗</a>`
@@ -198,7 +205,7 @@ function renderPopupHtml(loc: PublicArtistLocation): string {
       <p style="font-weight: 600; margin: 4px 0 2px;">${escapeHtml(loc.name)}</p>
       <p style="font-size: 13px; color: #444; margin: 0;">${escapeHtml(loc.address)}</p>
       ${linkLine}
-      <p style="font-size: 11px; color: #888; margin-top: 8px;">Listed by the artist.</p>
+      <p style="font-size: 11px; color: #888; margin-top: 8px;">Listed by the ${listedBy}.</p>
     </div>
   `;
 }
@@ -224,10 +231,12 @@ function LocationsListFallback({
   locations,
   fullMapHref,
   note,
+  listedBy = "artist",
 }: {
   locations: PublicArtistLocation[];
   fullMapHref: string | null;
   note?: string;
+  listedBy?: string;
 }) {
   return (
     <section className="mb-12 md:mb-16">
@@ -254,7 +263,7 @@ function LocationsListFallback({
           </li>
         ))}
       </ul>
-      <p className="mt-2 text-xs text-muted">Listed by the artist.</p>
+      <p className="mt-2 text-xs text-muted">Listed by the {listedBy}.</p>
     </section>
   );
 }
