@@ -458,7 +458,8 @@ async fn attach_images(
         // from the stored copy.
         let mut embed_later = false;
         if is_primary && deps.embedder.enabled() {
-            match deps.embedder.embed_image_from_bytes(mime, &got.bytes).await {
+            let (emime, ebytes) = embed_copy(mime, &got.bytes);
+            match deps.embedder.embed_image_from_bytes(emime, &ebytes).await {
                 Ok(v) => {
                     crate::artwork_embeddings::write(
                         &deps.pool,
@@ -582,7 +583,12 @@ pub async fn embed(deps: &JobsDeps, artwork_id: Uuid, attempt: u32) -> anyhow::R
         return Ok(()); // gone, or already embedded
     };
     let url = deps.object_store.public_url(&key);
-    match deps.embedder.embed_image_from_url(&url).await {
+    let got = deps.fetcher.get(&url, IMAGE_MAX_BYTES).await?;
+    let Some((mime, _)) = image_type(&got.content_type, &got.bytes) else {
+        anyhow::bail!("stored image isn't a JPEG, PNG or WebP");
+    };
+    let (emime, ebytes) = embed_copy(mime, &got.bytes);
+    match deps.embedder.embed_image_from_bytes(emime, &ebytes).await {
         Ok(v) => {
             crate::artwork_embeddings::write(
                 &deps.pool,
@@ -599,6 +605,32 @@ pub async fn embed(deps: &JobsDeps, artwork_id: Uuid, attempt: u32) -> anyhow::R
             enqueue_embed(deps, artwork_id, attempt + 1).await
         }
         Err(e) => Err(e.context("embedding kept failing")),
+    }
+}
+
+/// CLIP looks at 512px anyway, and Jina bills by 512px tile, so embed a
+/// copy no bigger than that: a 1600px shop photo is ~16x cheaper this
+/// way, which is what keeps a 400-work import under the per-minute
+/// token limit. Falls back to the original if it can't be decoded.
+const EMBED_MAX_PX: u32 = 512;
+
+fn embed_copy<'a>(
+    mime: &'static str,
+    bytes: &'a [u8],
+) -> (&'static str, std::borrow::Cow<'a, [u8]>) {
+    use std::borrow::Cow;
+    let Ok(img) = image::load_from_memory(bytes) else {
+        return (mime, Cow::Borrowed(bytes));
+    };
+    if img.width() <= EMBED_MAX_PX && img.height() <= EMBED_MAX_PX {
+        return (mime, Cow::Borrowed(bytes));
+    }
+    let small = img.thumbnail(EMBED_MAX_PX, EMBED_MAX_PX).into_rgb8();
+    let mut out = Vec::new();
+    let enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 85);
+    match small.write_with_encoder(enc) {
+        Ok(()) => ("image/jpeg", Cow::Owned(out)),
+        Err(_) => (mime, Cow::Borrowed(bytes)),
     }
 }
 
@@ -703,4 +735,25 @@ pub async fn sync_kickoff(deps: &JobsDeps) -> anyhow::Result<()> {
         start_run(&deps.pool, &deps.jobs, source_id, "sync", publish_new).await?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn embed_copy_shrinks_big_pictures_and_keeps_small_ones() {
+        let mut big = Vec::new();
+        image::RgbImage::from_pixel(1600, 1200, image::Rgb([200, 80, 40]))
+            .write_to(&mut std::io::Cursor::new(&mut big), image::ImageFormat::Png)
+            .unwrap();
+        let (mime, out) = embed_copy("image/png", &big);
+        assert_eq!(mime, "image/jpeg");
+        let small = image::load_from_memory(&out).unwrap();
+        assert_eq!((small.width(), small.height()), (512, 384));
+
+        let tiny = [0xFF, 0xD8, 0xFF, 0xE0];
+        let (mime, out) = embed_copy("image/jpeg", &tiny);
+        assert_eq!((mime, &*out), ("image/jpeg", &tiny[..]));
+    }
 }

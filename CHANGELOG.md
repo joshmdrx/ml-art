@@ -12,6 +12,9 @@ rationale lives in `decisions.md`.
   8 times (`EnqueueOpts.delay_seconds`, which is SQS `DelaySeconds` /
   Postgres `next_run_at`). A re-import now fills in sizes as well as
   pictures for works an earlier run left without them.
+- Imported pictures are embedded from a 512px copy (`image` crate). Jina
+  bills images per 512px tile against a 100k tokens/minute key limit, so
+  full 1600px shop photos allowed only a few embeddings a minute.
 - A Big Cartel or Shopify address that answers 429/5xx or times out now
   says "try again in a few minutes" instead of "couldn't find a shop".
 - The import panel's primary buttons used `bg-fg text-bg`, which aren't

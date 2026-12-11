@@ -501,8 +501,23 @@ async fn a_rate_limited_embedding_is_deferred_not_failed(pool: PgPool) {
     assert_eq!(held.len(), 2);
     assert!(held.iter().all(|(_, later)| *later));
 
-    // Still limited: the retry re-queues itself with the next attempt.
+    // The retry reads the stored copy back over HTTP, as Jina would.
     let artwork_id: Uuid = serde_json::from_value(held[0].0["artwork_id"].clone()).unwrap();
+    let key: String = sqlx::query_scalar(
+        "SELECT s3_key FROM artwork_images WHERE artwork_id = $1 AND is_primary",
+    )
+    .bind(artwork_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let mut stored = HashMap::new();
+    stored.insert(
+        d.object_store.public_url(&key),
+        ("image/jpeg".to_string(), jpeg()),
+    );
+    d.fetcher = Fetcher::fixed(stored);
+
+    // Still limited: the retry re-queues itself with the next attempt.
     jobs::handle(
         JobEvent::ShopImportEmbed {
             artwork_id,
