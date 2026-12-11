@@ -7,7 +7,10 @@
 
 use axum::{extract::State, Json};
 use chrono::{DateTime, Utc};
-use ml_art_core::error::ApiError;
+use ml_art_core::{
+    error::ApiError,
+    policies::{self, Policy},
+};
 use serde::Serialize;
 use sqlx::FromRow;
 use std::sync::Arc;
@@ -62,6 +65,9 @@ pub struct StudioMe {
     /// web client caps display at 9 ("9+") so this is effectively
     /// unbounded as far as the wire format cares.
     pub unread_inquiry_count: i32,
+    /// T-096 — the caller has accepted the current terms of use. The
+    /// studio's "Publish your page" button asks for them only if not.
+    pub terms_accepted: bool,
 }
 
 pub async fn current_artist(
@@ -115,7 +121,11 @@ pub async fn current_artist(
     .await
     .unwrap_or(0);
 
+    let terms_accepted =
+        policies::has_accepted_current(&state.pool, user.id, Policy::Terms).await?;
+
     Ok(Json(StudioMe {
+        terms_accepted,
         artist,
         follower_count: follower_count as i32,
         editing_draft,

@@ -32,7 +32,7 @@ use axum::{
     extract::State,
     http::StatusCode,
     middleware::from_fn_with_state,
-    routing::{delete, get, post},
+    routing::{delete, get, post, put},
     Json, Router,
 };
 use ml_art_core::{
@@ -322,6 +322,11 @@ pub fn build_app(state: Arc<AppState>) -> Router {
             post(studio::shop::import).layer(from_fn_with_state(limiters.clone(), search_limit)),
         )
         .route("/v1/studio/shop/publish", post(studio::shop::publish))
+        .route("/v1/studio/creators", get(studio::creators::list))
+        .route(
+            "/v1/studio/creators/order",
+            put(studio::creators::set_order),
+        )
         .route(
             "/v1/studio/locations",
             get(studio::locations::list).post(studio::locations::create),

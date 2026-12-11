@@ -9,6 +9,9 @@
 import { revalidatePath } from "next/cache";
 import {
   addStudioArtworkImage,
+  completeOnboarding as apiCompleteOnboarding,
+  setStudioCreatorOrder,
+  type CreatorCount,
   createStudioArtwork,
   createStudioLocation,
   deleteStudioArtwork,
@@ -247,4 +250,27 @@ export async function publishShopDrafts(): Promise<ShopResult<{ published: numbe
   revalidatePath("/studio");
   revalidatePath("/studio/import");
   return res;
+}
+
+/** T-096 — publish a page that has never been public (a claimed draft or
+ * an unfinished sign-up) from the studio. Same endpoint as the last step
+ * of onboarding; pass the terms version only when the person just ticked
+ * the box. A claimed draft's works go live with it. */
+export async function publishMyPage(acceptTermsVersion?: string): Promise<StudioArtist> {
+  const a = await apiCompleteOnboarding(acceptTermsVersion);
+  revalidatePath("/studio");
+  revalidatePath("/studio/settings");
+  revalidatePath(`/artists/${a.slug}`);
+  return a;
+}
+
+/** T-096 — save the order a gallery's artists appear in on its page. */
+export async function saveCreatorOrder(
+  names: string[],
+  slug: string,
+): Promise<CreatorCount[]> {
+  const items = await setStudioCreatorOrder(names);
+  revalidatePath("/studio/settings");
+  revalidatePath(`/artists/${slug}`);
+  return items;
 }

@@ -3,6 +3,23 @@
 Engineering-facing log of what shipped, in date order. Strategic / architectural
 rationale lives in `decisions.md`.
 
+## 2026-12-11 — T-096: publish from the studio, gallery artist order
+
+- **"Publish your page" in the studio.** A claimed draft landed in a
+  studio that said "Unpublished" with no way to publish (the only button
+  was on the last onboarding step), while Settings offered "Unpublish
+  portfolio" for a page that had never been public. `/studio` and
+  `/studio/settings` now show a "Publish your page" panel for `pending`
+  pages (terms box only if the current terms aren't on file; `StudioMe`
+  gains `terms_accepted`), and Settings hides the visibility toggle until
+  the page has been published. `PATCH /v1/studio/settings` refuses
+  `pending → paused` and requires the current terms for `pending →
+  active`, matching `POST /v1/onboarding/complete`.
+- **Gallery artist order** (migration 0045, `artists.creator_order`).
+  `GET /v1/studio/creators` + `PUT /v1/studio/creators/order`; an
+  "Artist order" list on `/studio/settings` for galleries. Public chips
+  follow the owner's order, then most works.
+
 ## 2026-12-11 — T-095: long pages, owner edits survive sync, draft addresses
 
 - **Long profiles page through.** Artist pages and draft previews used to

@@ -1,6 +1,9 @@
 mod common;
 
-use common::{app_keyword_only, get_json, get_status, MIGRATOR};
+use common::{
+    app_keyword_only, app_with_test_auth, get_json, get_json_authed, get_status, send_authed,
+    MIGRATOR,
+};
 use serde::Deserialize;
 use sqlx::PgPool;
 
@@ -234,4 +237,88 @@ async fn artist_pages_list_no_creators(pool: PgPool) {
     assert_eq!(d.artwork_count, 2);
     assert!(d.creators.is_empty());
     assert!(d.artworks.next_cursor.is_none());
+}
+
+#[derive(Deserialize, Debug)]
+struct CreatorsList {
+    items: Vec<CreatorRow>,
+}
+
+#[derive(Deserialize, Debug)]
+struct CreatorRow {
+    name: String,
+    count: i64,
+}
+
+const ALICE: &str = "test-user_test_alice";
+
+/// T-096 — a gallery owner puts its artists in their own order; names it
+/// leaves out follow by number of works, and stale names are dropped.
+#[sqlx::test(migrator = "MIGRATOR", fixtures("seed"))]
+async fn gallery_owners_order_their_artists(pool: PgPool) {
+    long_gallery(&pool).await;
+    sqlx::query(
+        "INSERT INTO artworks (artist_id, title, currency, availability, status, creator_name)
+         VALUES ('aaa11111-1111-1111-1111-111111111111', 'Sketch', 'GBP', 'available', 'draft', 'Cy Rowe')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let app = app_with_test_auth(pool.clone());
+
+    // Default: most works first, draft works' artists included in the studio.
+    let (status, list): (_, CreatorsList) =
+        get_json_authed(app.clone(), "/v1/studio/creators", ALICE).await;
+    assert_eq!(status, 200);
+    let names: Vec<_> = list
+        .items
+        .iter()
+        .map(|c| (c.name.as_str(), c.count))
+        .collect();
+    assert_eq!(names, [("Ada Lane", 40), ("Ben Moss", 20), ("Cy Rowe", 1)]);
+
+    let (status, body) = send_authed(
+        app.clone(),
+        "PUT",
+        "/v1/studio/creators/order",
+        ALICE,
+        Some(r#"{"names":["Cy Rowe","Nobody","Ben Moss","Cy Rowe"]}"#),
+    )
+    .await;
+    assert_eq!(status, 200, "{}", String::from_utf8_lossy(&body));
+    let list: CreatorsList = serde_json::from_slice(&body).unwrap();
+    let names: Vec<_> = list.items.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(names, ["Cy Rowe", "Ben Moss", "Ada Lane"]);
+    let stored: Vec<String> =
+        sqlx::query_scalar("SELECT unnest(creator_order) FROM artists WHERE slug = 'alice-test'")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(stored, ["Cy Rowe", "Ben Moss"]);
+
+    // The public page follows it (Cy Rowe's only work is a draft, so not shown).
+    let (_, d): (_, LongDetail) = get_json(app.clone(), "/v1/artists/alice-test").await;
+    let names: Vec<_> = d.creators.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(names, ["Ben Moss", "Ada Lane"]);
+
+    let too_many = serde_json::json!({ "names": vec!["x"; 1001] }).to_string();
+    let (status, _) = send_authed(
+        app.clone(),
+        "PUT",
+        "/v1/studio/creators/order",
+        ALICE,
+        Some(&too_many),
+    )
+    .await;
+    assert_eq!(status, 400);
+
+    let (status, _) = send_authed(
+        app,
+        "PUT",
+        "/v1/studio/creators/order",
+        "",
+        Some(r#"{"names":[]}"#),
+    )
+    .await;
+    assert_eq!(status, 401);
 }

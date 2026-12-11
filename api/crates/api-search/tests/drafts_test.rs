@@ -782,6 +782,7 @@ async fn self_onboarded_artists_keep_their_drafts_on_publish(pool: PgPool) {
     .await
     .unwrap();
     insert_artwork(&pool, "aaa44444-4444-4444-4444-444444444444", "Dora sketch").await;
+    record_terms(&pool, BOB_USER_ID).await;
     assert_eq!(set_status(&pool, BOB, "active").await, 200);
     assert_eq!(artwork_status(&pool, "Dora sketch").await.0, "draft");
 }
@@ -855,7 +856,15 @@ async fn assign_fixes_a_wrong_claim_until_the_page_is_published(pool: PgPool) {
         get_status_authed(app_with_test_auth(pool.clone()), "/v1/studio/me", BOB).await;
     assert_eq!(status, 404);
 
-    // Once the owner publishes, it's theirs for good.
+    // Once the owner publishes (accepting the terms; an assigned page's
+    // owner hasn't yet, T-096), it's theirs for good.
+    assert_eq!(set_status(&pool, TEST99, "active").await, 400);
+    let test99_id: String = sqlx::query_scalar("SELECT id::text FROM users WHERE email = $1")
+        .bind(TEST99_EMAIL)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    record_terms(&pool, &test99_id).await;
     assert_eq!(set_status(&pool, TEST99, "active").await, 200);
     assert_eq!(assign(&pool, &id, "bob@example.com", ADMIN).await.0, 409);
 }
@@ -985,4 +994,17 @@ async fn draft_address_becomes_a_location(pool: PgPool) {
             .await
             .unwrap();
     assert_eq!(n, 0);
+}
+
+/// Record the current terms for a user, as ticking the box would.
+async fn record_terms(pool: &PgPool, user_id: &str) {
+    ml_art_core::policies::record(
+        pool,
+        uuid::Uuid::parse_str(user_id).unwrap(),
+        ml_art_core::policies::Policy::Terms,
+        ml_art_core::policies::TERMS_VERSION,
+        None,
+    )
+    .await
+    .unwrap();
 }

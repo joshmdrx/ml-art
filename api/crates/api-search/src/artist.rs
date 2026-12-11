@@ -342,12 +342,15 @@ pub(crate) async fn load_profile(
     let creators: Vec<CreatorCount> = if artist.entity_type == "gallery" {
         sqlx::query_as::<_, (String, i64)>(
             r#"
-            SELECT creator_name, count(*)
-              FROM artworks
-             WHERE artist_id = $1 AND deleted_at IS NULL AND status = ANY($2)
-               AND creator_name IS NOT NULL
-             GROUP BY creator_name
-             ORDER BY count(*) DESC, creator_name
+            SELECT a.creator_name, count(*)
+              FROM artworks a
+              JOIN artists ar ON ar.id = a.artist_id
+             WHERE a.artist_id = $1 AND a.deleted_at IS NULL AND a.status = ANY($2)
+               AND a.creator_name IS NOT NULL
+             GROUP BY a.creator_name, ar.creator_order
+             -- T-096: the owner's order first, then most works.
+             ORDER BY array_position(ar.creator_order, a.creator_name) NULLS LAST,
+                      count(*) DESC, a.creator_name
             "#,
         )
         .bind(artist.id)

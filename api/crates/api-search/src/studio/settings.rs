@@ -21,7 +21,10 @@
 //!     `location` by the geocode job, never directly settable
 
 use axum::{extract::State, Json};
-use ml_art_core::error::ApiError;
+use ml_art_core::{
+    error::ApiError,
+    policies::{self, Policy},
+};
 use serde::Deserialize;
 use std::sync::Arc;
 
@@ -152,6 +155,21 @@ pub async fn patch(
     } else {
         None
     };
+
+    // T-096 — a page that has never been published (a fresh sign-up or a
+    // claimed draft) can't be "unpublished", and publishing it means the
+    // current terms are on file, same as `POST /v1/onboarding/complete`.
+    if previous_status.as_deref() == Some("pending") {
+        match body.status.as_deref() {
+            Some("paused") => {
+                return Err(ApiError::BadRequest("this page isn't published yet".into()))
+            }
+            Some("active") => {
+                policies::accept_or_require(&state.pool, user.id, Policy::Terms, None, None).await?
+            }
+            _ => {}
+        }
+    }
 
     // Touching geocoded fields would invalidate the city/country/lat/lng;
     // we clear them when `location` changes so the geocode job re-runs.

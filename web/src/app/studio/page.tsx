@@ -2,7 +2,9 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { auth } from "@clerk/nextjs/server";
 import { StudioPortfolio } from "@/components/StudioPortfolio";
+import { PublishPageBanner } from "@/components/studio/PublishPageBanner";
 import { getStudioMe, listMyArtworks } from "@/lib/api";
+import { operatorDetails } from "@/lib/operator";
 import { reportError } from "@/lib/reportError";
 
 export const metadata: Metadata = {
@@ -85,6 +87,17 @@ export default async function StudioPage({
           </p>
         )}
       </header>
+
+      {/* T-096 — a page that has never been public gets a way to publish
+          it here, where a claimed draft's owner lands. Not for an admin
+          editing an unclaimed draft: that's the organisation's call. */}
+      {artist.status === "pending" && !artist.editing_draft && (
+        <PublishPageBanner
+          slug={artist.slug}
+          termsAccepted={artist.terms_accepted ?? false}
+          operator={operatorDetails()}
+        />
+      )}
 
       <StudioPortfolio artist={artist} items={items} status={status} />
     </>

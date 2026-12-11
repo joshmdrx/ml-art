@@ -8,7 +8,8 @@
  * changes" cue (Save button stays disabled when nothing changed).
  *
  * Visibility toggle is its own thing — flips `status` between `active`
- * (Published) and `paused` (Unpublished). Persisted on click, not
+ * (Published) and `paused` (Unpublished). Hidden while the page has never
+ * been published (`pending`); `PublishPageBanner` covers that (T-096). Persisted on click, not
  * batched with the rest of the form, so the artist gets immediate
  * "hide me" without filling the rest of the page.
  */
@@ -196,33 +197,37 @@ export function StudioSettingsForm({ initial }: Props) {
 
       {/* Visibility section sits at the bottom because it persists
           independently of the form-wide Save button. */}
-      <section
-        aria-labelledby="visibility-heading"
-        className="mt-12 pt-8 border-t border-border"
-      >
-        <h2 id="visibility-heading" className="font-serif text-xl">
-          Portfolio visibility
-        </h2>
-        <p className="mt-2 text-sm text-muted leading-relaxed">
-          {status === "active"
-            ? "Your portfolio is public. Search, artist pages, and neighborhoods all surface your work."
-            : "Your portfolio is hidden. Your artworks won't appear in search or any other public surface until you re-publish. Nothing is deleted — re-publishing restores everything."}
-        </p>
-        <button
-          type="button"
-          onClick={toggleVisibility}
-          disabled={isPending}
-          aria-pressed={status === "paused"}
-          className={clsx(
-            "mt-4 px-5 py-2 text-sm border",
-            status === "active"
-              ? "border-border bg-surface hover:bg-background"
-              : "border-foreground bg-foreground text-background"
-          )}
+      {/* T-096 — a page that has never been public has nothing to
+          unpublish; the settings page shows "Publish your page" instead. */}
+      {initial.status !== "pending" && (
+        <section
+          aria-labelledby="visibility-heading"
+          className="mt-12 pt-8 border-t border-border"
         >
-          {status === "active" ? "Unpublish portfolio" : "Re-publish portfolio"}
-        </button>
-      </section>
+          <h2 id="visibility-heading" className="font-serif text-xl">
+            Portfolio visibility
+          </h2>
+          <p className="mt-2 text-sm text-muted leading-relaxed">
+            {status === "active"
+              ? "Your portfolio is public. Search, artist pages, and neighborhoods all surface your work."
+              : "Your portfolio is hidden. Your artworks won't appear in search or any other public surface until you re-publish. Nothing is deleted — re-publishing restores everything."}
+          </p>
+          <button
+            type="button"
+            onClick={toggleVisibility}
+            disabled={isPending}
+            aria-pressed={status === "paused"}
+            className={clsx(
+              "mt-4 px-5 py-2 text-sm border",
+              status === "active"
+                ? "border-border bg-surface hover:bg-background"
+                : "border-foreground bg-foreground text-background"
+            )}
+          >
+            {status === "active" ? "Unpublish portfolio" : "Re-publish portfolio"}
+          </button>
+        </section>
+      )}
     </form>
   );
 }

@@ -336,6 +336,9 @@ export interface StudioArtist {
   /** T-086 — true when an admin is editing an unclaimed draft profile
    * through the studio. Drives the studio "editing a draft" banner. */
   editing_draft?: boolean;
+  /** T-096 — the caller has accepted the current terms of use. The
+   * studio's "Publish your page" button asks for them only if not. */
+  terms_accepted?: boolean;
 }
 
 /** Body for `PATCH /v1/studio/settings`. Every field optional; omitting
@@ -2873,4 +2876,35 @@ export async function disconnectStudioShop(): Promise<ShopResult<null>> {
 
 export async function publishStudioShopDrafts(): Promise<ShopResult<{ published: number }>> {
   return shopCall("/v1/studio/shop/publish", { method: "POST" });
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// T-096 — the order a gallery's artists appear in on its page.
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** `GET /v1/studio/creators` — every artist the page credits, in display
+ * order. Null when the caller has no page. */
+export async function listStudioCreators(init?: RequestInit): Promise<CreatorCount[] | null> {
+  const res = await apiFetch("/v1/studio/creators", init);
+  if (res.status === 401 || res.status === 404) return null;
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(`studio/creators ${res.status}: ${text || res.statusText}`);
+  }
+  return ((await res.json()) as { items: CreatorCount[] }).items;
+}
+
+/** `PUT /v1/studio/creators/order` — save the order; returns the list as
+ * the page will now show it. */
+export async function setStudioCreatorOrder(names: string[]): Promise<CreatorCount[]> {
+  const res = await apiFetch("/v1/studio/creators/order", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ names }),
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(`studio/creators/order ${res.status}: ${text || res.statusText}`);
+  }
+  return ((await res.json()) as { items: CreatorCount[] }).items;
 }

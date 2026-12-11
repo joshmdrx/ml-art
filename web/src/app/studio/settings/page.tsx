@@ -3,7 +3,10 @@ import { redirect } from "next/navigation";
 import { auth } from "@clerk/nextjs/server";
 import { StudioSettingsForm } from "@/components/StudioSettingsForm";
 import { StudioLocationsManager } from "@/components/StudioLocationsManager";
-import { getStudioMe, listStudioLocations } from "@/lib/api";
+import { CreatorOrderEditor } from "@/components/studio/CreatorOrderEditor";
+import { PublishPageBanner } from "@/components/studio/PublishPageBanner";
+import { getStudioMe, listStudioCreators, listStudioLocations } from "@/lib/api";
+import { operatorDetails } from "@/lib/operator";
 import { reportError } from "@/lib/reportError";
 
 export const metadata: Metadata = {
@@ -45,6 +48,16 @@ export default async function StudioSettingsPage() {
     reportError(e, { surface: "studio-locations" });
   }
 
+  // T-096 — galleries order the artists they show.
+  let creators: Awaited<ReturnType<typeof listStudioCreators>> = null;
+  if (artist.entity_type === "gallery") {
+    try {
+      creators = await listStudioCreators();
+    } catch (e) {
+      reportError(e, { surface: "studio-creators" });
+    }
+  }
+
   return (
     <div className="max-w-3xl">
       <header className="mb-8">
@@ -54,8 +67,18 @@ export default async function StudioSettingsPage() {
         </p>
       </header>
 
+      {artist.status === "pending" && !artist.editing_draft && (
+        <PublishPageBanner
+          slug={artist.slug}
+          termsAccepted={artist.terms_accepted ?? false}
+          operator={operatorDetails()}
+        />
+      )}
       <StudioSettingsForm initial={artist} />
       <StudioLocationsManager initial={locations ?? []} />
+      {creators && creators.length > 1 && (
+        <CreatorOrderEditor initial={creators} slug={artist.slug} />
+      )}
     </div>
   );
 }

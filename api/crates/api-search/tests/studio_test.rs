@@ -1183,3 +1183,57 @@ async fn paused_artist_artwork_detail_404s(pool: PgPool) {
         common::get_status(app, &format!("/v1/artworks/{ARTWORK_BLUE_MORNING}")).await;
     assert_eq!(status, 404);
 }
+
+#[derive(Deserialize)]
+struct MeTerms {
+    status: String,
+    terms_accepted: bool,
+}
+
+/// T-096 — a page that was never published can't be "unpublished", and
+/// publishing it from settings needs the current terms on file.
+#[sqlx::test(migrator = "MIGRATOR", fixtures("seed"))]
+async fn unpublished_pages_publish_only_with_the_terms(pool: PgPool) {
+    sqlx::query("UPDATE artists SET status = 'pending' WHERE slug = 'alice-test'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let app = app_with_test_auth(pool.clone());
+
+    let (_, me): (_, MeTerms) = get_json_authed(app.clone(), "/v1/studio/me", ALICE).await;
+    assert_eq!(me.status, "pending");
+    assert!(!me.terms_accepted);
+
+    let patch = |status: &'static str| {
+        let app = app.clone();
+        async move {
+            send_authed(
+                app,
+                "PATCH",
+                "/v1/studio/settings",
+                ALICE,
+                Some(&format!(r#"{{"status":"{status}"}}"#)),
+            )
+            .await
+            .0
+        }
+    };
+    assert_eq!(patch("paused").await, 400);
+    assert_eq!(patch("active").await, 400, "no terms on file yet");
+
+    ml_art_core::policies::record(
+        &pool,
+        uuid::Uuid::parse_str("88888888-8888-8888-8888-888888888888").unwrap(),
+        ml_art_core::policies::Policy::Terms,
+        ml_art_core::policies::TERMS_VERSION,
+        None,
+    )
+    .await
+    .unwrap();
+    let (_, me): (_, MeTerms) = get_json_authed(app.clone(), "/v1/studio/me", ALICE).await;
+    assert!(me.terms_accepted);
+    assert_eq!(patch("active").await, 200);
+    // Once published, the usual toggle works both ways.
+    assert_eq!(patch("paused").await, 200);
+    assert_eq!(patch("active").await, 200);
+}
