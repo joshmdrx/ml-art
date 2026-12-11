@@ -560,3 +560,121 @@ async fn a_rate_limited_embedding_is_deferred_not_failed(pool: PgPool) {
             .unwrap();
     assert_eq!(n, 1);
 }
+
+/// The owner's changes in Wander survive the daily sync: a deleted work
+/// stays deleted, a price set in the studio stays, a work sold through
+/// Wander stays sold. A listing that leaves the shop and comes back
+/// returns as it was.
+#[sqlx::test(migrator = "MIGRATOR", fixtures("seed"))]
+async fn sync_keeps_owner_edits_and_restores_relisted_works(pool: PgPool) {
+    make_gallery(&pool).await;
+    let store = ObjectStore::for_tests("uploads");
+    let fetcher = Fetcher::fixed(feed(products()));
+    let app = app_with_fetcher(pool.clone(), fetcher.clone(), store.clone());
+    let (status, _) = send_authed(
+        app.clone(),
+        "POST",
+        "/v1/studio/shop/import",
+        ALICE,
+        Some(r#"{"url":"g46.bigcartel.com","rights_confirmed":true,"sync_enabled":true}"#),
+    )
+    .await;
+    assert_eq!(status, 202);
+    drain(&pool, &deps(&pool, fetcher, store.clone())).await;
+    let source_id: Uuid = sqlx::query_scalar("SELECT id FROM shop_sources")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let id_of = |pid: &'static str| {
+        let pool = pool.clone();
+        async move {
+            sqlx::query_scalar::<_, Uuid>(
+                "SELECT id FROM artworks WHERE shop_product_id = $1 ORDER BY created_at DESC LIMIT 1",
+            )
+            .bind(pid)
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+        }
+    };
+    let vessels = id_of("1").await;
+    let hat = id_of("2").await;
+
+    // The owner reprices Vessels in the studio and deletes the Hat Shop.
+    let (s, _) = send_authed(
+        app.clone(),
+        "PATCH",
+        &format!("/v1/studio/artworks/{vessels}"),
+        ALICE,
+        Some(r#"{"price_cents":48000}"#),
+    )
+    .await;
+    assert_eq!(s, 200);
+    let (s, _) = send_authed(
+        app.clone(),
+        "DELETE",
+        &format!("/v1/studio/artworks/{hat}"),
+        ALICE,
+        None,
+    )
+    .await;
+    assert!(s.is_success(), "{s}");
+
+    let sync = |feed_now: Value| {
+        let pool = pool.clone();
+        let store = store.clone();
+        async move {
+            let d = deps(&pool, Fetcher::fixed(feed(feed_now)), store);
+            ml_art_core::shop_import::jobs::start_run(&pool, &d.jobs, source_id, "sync", false)
+                .await
+                .unwrap();
+            drain(&pool, &d).await;
+        }
+    };
+
+    // The shop raises Vessels to £600: Wander keeps the owner's £480.
+    let mut p = products();
+    p[0]["price"] = json!(600.0);
+    sync(p.clone()).await;
+    let (price, n_hat): (Option<i64>, i64) = sqlx::query_as(
+        "SELECT (SELECT price_cents FROM artworks WHERE id = $1), \
+                (SELECT count(*) FROM artworks WHERE shop_product_id = '2' AND deleted_at IS NULL)",
+    )
+    .bind(vessels)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(price, Some(48000), "the owner's price stays");
+    assert_eq!(n_hat, 0, "a deleted work isn't imported again");
+
+    // Vessels sells through Wander; the shop still lists it.
+    sqlx::query("UPDATE artworks SET availability = 'sold' WHERE id = $1")
+        .bind(vessels)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sync(p.clone()).await;
+    let avail: String = sqlx::query_scalar("SELECT availability FROM artworks WHERE id = $1")
+        .bind(vessels)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(avail, "sold");
+
+    // Vessels leaves the shop (archived), then comes back (restored).
+    sync(json!([p[1].clone(), p[2].clone()])).await;
+    let st: (String, Option<String>) =
+        sqlx::query_as("SELECT status, shop_archived_from FROM artworks WHERE id = $1")
+            .bind(vessels)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(st, ("archived".to_string(), Some("draft".to_string())));
+    sync(p).await;
+    let st: String = sqlx::query_scalar("SELECT status FROM artworks WHERE id = $1")
+        .bind(vessels)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(st, "draft");
+}

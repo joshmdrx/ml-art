@@ -30,6 +30,7 @@ export function DraftCreateForm() {
   const [entityType, setEntityType] = useState<"gallery" | "individual">("gallery");
   const [location, setLocation] = useState("");
   const [websiteUrl, setWebsiteUrl] = useState("");
+  const [address, setAddress] = useState("");
   const [consentNote, setConsentNote] = useState("");
   const [errors, setErrors] = useState<Errors>({});
   const [formError, setFormError] = useState<string | null>(null);
@@ -39,6 +40,7 @@ export function DraftCreateForm() {
     const next = validateDraftForm({
       display_name: displayName,
       website_url: websiteUrl,
+      address,
       consent_note: consentNote,
     });
     setErrors(next);
@@ -52,12 +54,14 @@ export function DraftCreateForm() {
           entity_type: entityType,
           location: location.trim() || undefined,
           website_url: websiteUrl.trim() || undefined,
+          address: address.trim() || undefined,
           consent_note: consentNote.trim(),
         });
         toast.success(`Draft created for ${draft.display_name}`);
         setDisplayName("");
         setLocation("");
         setWebsiteUrl("");
+        setAddress("");
         setConsentNote("");
         router.refresh();
       } catch (err) {
@@ -127,6 +131,19 @@ export function DraftCreateForm() {
             placeholder="https://"
           />
           <FieldError message={errors.website_url} />
+        </label>
+        <label className="block text-sm sm:col-span-2">
+          <span className="block mb-1">Address (optional)</span>
+          <input
+            className={INPUT}
+            value={address}
+            onChange={(e) => setAddress(e.target.value)}
+            placeholder="46 Ashfield Street, London E1 2AJ"
+          />
+          <span className="block mt-1 text-xs text-muted">
+            Where people can see the work. Puts a pin on the page&rsquo;s map.
+          </span>
+          <FieldError message={errors.address} />
         </label>
       </div>
 

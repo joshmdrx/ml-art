@@ -141,6 +141,8 @@ Clerk image-upload paths. Used by specs 49–51.
 | Bulk image upload (T-011 P5) | — | 🚫 requires real upload pipeline + Jina stub |
 | Shop import `/studio/import` (T-095) | — | ⏳ needs a stub shop: point the API's fetcher at a fixture Big Cartel feed (testfixtures seam). Assert: sidebar "Import" link; empty URL → FieldError; Check → preview count + samples; Import without the rights box → FieldError; Import → toast + progress → "Publish imported works" → works appear on the public page. Fetch/parse/job logic covered by `api/crates/api-search/tests/shop_import_test.rs` |
 | Gallery artist credit — "by X · at Gallery" on cards + artwork page; Artist field in the edit modal for gallery pages (T-095) | — | ⏳ needs a gallery-type fixture artist (same gap as the T-085 chip row); assert the credit line and that the field only shows for galleries |
+| Long profile: "Show more" on `/artists/[slug]` and `/preview/<token>` loads 48 more works; gallery pages show artist chips that narrow the grid; work count beside "Works" (T-095) | — | ⏳ needs a fixture artist with 25+ published works (and a gallery with 2+ credited artists): assert 24 cards, click "Show more" → more cards + "Showing N of M"; click an artist chip → only that artist's cards, "All" restores. API side covered by `artist_test.rs::long_profiles_page_through_every_work` and `drafts_test.rs::preview_link_pages_through_a_large_draft` |
+| Admin "New draft" form's Address field → the draft gets a map location (T-095) | — | ⏳ fold into the T-086 admin-drafts row above: fill Address, create, open "Edit in studio" → Settings lists the location as "Locating…". API side covered by `drafts_test.rs::draft_address_becomes_a_location` |
 
 ## Admin (T-083 / T-084)
 

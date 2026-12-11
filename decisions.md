@@ -1937,3 +1937,17 @@ Two distinct failures, only loosely related to the bill:
 
 **Reversibility:** High. Four additive migrations (0040–0043); disconnecting a shop stops syncing and keeps the works; the credit column can be dropped once real artist links exist.
 
+## 2026-12-11 — Shop sync: the owner's edits in Wander win (T-095)
+
+**Context:** The first version of the daily shop sync overwrote price, currency, sold status and the link on every imported work, every day. Looking at what that means for a real gallery (GALLERY46, 417 works): a price changed in the studio silently reverts the next morning; a work sold through Wander's checkout flips back to "available" while the shop still lists it (a double-sale risk); a work the owner deleted from Wander is re-imported as a new draft; and a listing that leaves the shop and returns stays archived.
+
+**Decided:** Each imported work records what the shop last said (`shop_price_cents`, `shop_currency`, `shop_availability`; 0044). The sync only takes the shop's value for a field while Wander still shows the shop's previous value, so untouched works follow the shop and anything the owner changed stays changed. A work with a paid Wander order never goes back to "available". Deleted works are never re-imported. When the sync archives a work because its listing went, it records the status it had (`shop_archived_from`); if the listing returns, the work comes back to that status. A status the owner sets in the studio clears that marker, so a work they archived stays archived.
+
+**Alternatives:** Per-field "locked" flags the owner toggles (more UI, and owners don't think in fields). Shop always wins (the old behaviour: simple, but loses edits and risks double sales). Wander always wins after import (then sync is pointless).
+
+**Why:** Owners expect their edits to stick and the shop to keep everything else current. Comparing with the last-seen shop value gets both without any setting.
+
+**Risks:** If the owner changes the price in Wander and later the shop changes to that same price, the two agree and the work follows the shop again from then on. That's fine. Works imported before 0044 start with the snapshot set to their current values.
+
+**Reversibility:** High. Additive columns; dropping them restores shop-always-wins.
+

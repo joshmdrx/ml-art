@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { clsx } from "clsx";
 import { TopNav } from "@/components/TopNav";
-import { ArtworkGrid } from "@/components/ArtworkGrid";
+import { ProfileWorks } from "@/components/ProfileWorks";
 import { ArtistLocationsMap } from "@/components/ArtistLocationsMap";
 import { BackToSearchLink } from "@/components/BackToSearchLink";
 import { FollowButton } from "@/components/FollowButton";
@@ -78,6 +78,7 @@ export default async function ArtistPage({
   // tolerates the empty list by rendering nothing.
   const { artist, artworks } = data;
   const locations = data.locations ?? [];
+  const worksTotal = data.artwork_count ?? artworks.items.length;
   const series = seriesList.items;
   const hasSeries = series.length > 0;
 
@@ -214,6 +215,9 @@ export default async function ArtistPage({
           <div className="flex items-baseline justify-between mb-6">
             <h2 className="font-serif text-xl">
               {view === "series" ? "Series" : "Works"}
+              {view !== "series" && worksTotal > artworks.items.length && (
+                <span className="ml-2 text-base text-muted">{worksTotal}</span>
+              )}
             </h2>
             {hasSeries && (
               <ViewToggle currentView={view} artistSlug={slug} />
@@ -228,7 +232,13 @@ export default async function ArtistPage({
                 : "This artist hasn’t published any work yet."}
             </p>
           ) : (
-            <ArtworkGrid items={artworks.items} />
+            <ProfileWorks
+              source={{ kind: "artist", slug }}
+              initialItems={artworks.items}
+              initialCursor={artworks.next_cursor}
+              total={worksTotal}
+              creators={data.creators ?? []}
+            />
           )}
         </section>
 

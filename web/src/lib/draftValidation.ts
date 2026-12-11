@@ -6,12 +6,13 @@
  */
 
 export type DraftFormErrors = Partial<
-  Record<"display_name" | "website_url" | "consent_note", string>
+  Record<"display_name" | "website_url" | "address" | "consent_note", string>
 >;
 
 export function validateDraftForm(v: {
   display_name: string;
   website_url: string;
+  address?: string;
   consent_note: string;
 }): DraftFormErrors {
   const errors: DraftFormErrors = {};
@@ -22,6 +23,9 @@ export function validateDraftForm(v: {
   const url = v.website_url.trim();
   if (url && !/^https?:\/\//.test(url))
     errors.website_url = "Website must start with http:// or https://";
+
+  if ((v.address ?? "").trim().length > 500)
+    errors.address = "Keep the address under 500 characters.";
 
   const note = v.consent_note.trim();
   if (!note)

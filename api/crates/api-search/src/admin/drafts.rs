@@ -38,6 +38,7 @@ use ml_art_core::{
     admin::{action, audit, target},
     db::Pool,
     error::ApiError,
+    jobs::{EnqueueOpts, JobEvent},
     preview_token,
 };
 use serde::{Deserialize, Serialize};
@@ -45,6 +46,8 @@ use sqlx::FromRow;
 use std::sync::Arc;
 use uuid::Uuid;
 
+/// Same limit as `studio::locations`.
+const MAX_ADDRESS_LEN: usize = 500;
 const MAX_DISPLAY_NAME_LEN: usize = 100;
 const MAX_LOCATION_LEN: usize = 200;
 const MAX_WEBSITE_LEN: usize = 500;
@@ -94,6 +97,10 @@ pub struct CreateBody {
     pub location: Option<String>,
     #[serde(default)]
     pub website_url: Option<String>,
+    /// T-095 — street address people can visit. Becomes the page's first
+    /// location (a map pin once geocoded).
+    #[serde(default)]
+    pub address: Option<String>,
     /// How the organisation agreed to an example page. Required.
     pub consent_note: String,
 }
@@ -203,6 +210,17 @@ pub async fn create(
         }
     }
 
+    let address = body
+        .address
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    if address.is_some_and(|a| a.len() > MAX_ADDRESS_LEN) {
+        return Err(ApiError::BadRequest(format!(
+            "address exceeds {MAX_ADDRESS_LEN}-char limit"
+        )));
+    }
+
     let slug = generate_unique_slug(&state.pool, display_name).await?;
 
     // Mint the id up front so the audit row (consent trail included) is
@@ -244,6 +262,39 @@ pub async fn create(
     .bind(consent_note)
     .execute(&state.pool)
     .await?;
+
+    if let Some(address) = address {
+        let kind = if entity_type == "gallery" {
+            "gallery"
+        } else {
+            "studio"
+        };
+        let location_id: Uuid = sqlx::query_scalar(
+            r#"
+            INSERT INTO artist_locations (artist_id, kind, name, address, website_url, display_order)
+            VALUES ($1, $2, $3, $4, $5, 0)
+            RETURNING id
+            "#,
+        )
+        .bind(id)
+        .bind(kind)
+        .bind(display_name)
+        .bind(address)
+        .bind(website_url)
+        .fetch_one(&state.pool)
+        .await?;
+        state
+            .jobs
+            .enqueue(
+                JobEvent::ArtistLocationGeocode { location_id },
+                EnqueueOpts {
+                    idempotency_key: Some(format!("geocode:{location_id}")),
+                    ..Default::default()
+                },
+            )
+            .await
+            .map_err(|e| ApiError::Internal(anyhow::anyhow!("enqueue geocode: {e}")))?;
+    }
 
     let item = fetch_drafts(&state.pool, admin.id, Some(id))
         .await?

@@ -3,6 +3,24 @@
 Engineering-facing log of what shipped, in date order. Strategic / architectural
 rationale lives in `decisions.md`.
 
+## 2026-12-11 — T-095: long pages, owner edits survive sync, draft addresses
+
+- **Long profiles page through.** Artist pages and draft previews used to
+  stop at the first 24 works with no way to see the rest (GALLERY46 has
+  417). The profile now carries `next_cursor`, `artwork_count` and, for
+  galleries, `creators` (credited artists with counts). New
+  `GET /v1/artists/:slug/artworks` and `GET /v1/preview/:token/artworks`
+  (`?cursor=&creator=`) serve 48 more at a time. `ProfileWorks` renders
+  "Show more", "Showing N of M", the count beside "Works", and artist
+  chips on gallery pages.
+- **Sync keeps the owner's edits** (decisions.md 2026-12-11, migration
+  0044): price and sold status follow the shop only while Wander still
+  shows the shop's last value; Wander sales stay sold; deleted works
+  aren't re-imported; a listing that leaves and returns brings its work
+  back as it was.
+- **Draft addresses.** The admin "New draft" form takes an address and
+  creates the draft's first location (geocoded into a map pin).
+
 ## 2026-12-11 — T-095 fixes from the first live import
 
 - The first real import (GALLERY46, 422 listings) hit Jina's burst rate

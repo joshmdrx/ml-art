@@ -102,6 +102,7 @@ pub fn build_app(state: Arc<AppState>) -> Router {
         // no rate-limit layer since it's a static, light call.
         .route("/v1/search/map/cities", get(map_cities::handle))
         .route("/v1/artists/:slug", get(artist::handle))
+        .route("/v1/artists/:slug/artworks", get(artist::works))
         // T-058 public series reads. The list endpoint hides empty
         // series; the detail returns 404 if the series doesn't exist
         // for the artist OR has no published artworks.
@@ -424,6 +425,7 @@ pub fn build_app(state: Arc<AppState>) -> Router {
             post(admin::moderation::unsuspend_user),
         )
         .route("/v1/preview/:token", get(preview::view))
+        .route("/v1/preview/:token/artworks", get(preview::works))
         .route("/v1/preview/:token/artworks/:id", get(preview::artwork))
         .route("/v1/preview/:token/claim", post(preview::claim))
         .route("/v1/preview/:token/remove", post(preview::remove));

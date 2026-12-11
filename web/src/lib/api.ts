@@ -80,6 +80,61 @@ export interface ArtistDetail {
   is_following?: boolean;
   /** T-052 — total follower count regardless of caller. */
   follower_count?: number;
+  /** T-095 — every work on the page (`artworks` is the first page). */
+  artwork_count?: number;
+  /** T-095 — gallery pages: credited artists, most works first. */
+  creators?: CreatorCount[];
+}
+
+/** T-095 — one artist on a gallery's page and how many works they have there. */
+export interface CreatorCount {
+  name: string;
+  count: number;
+}
+
+/** T-095 — options for the next page of a profile's works. */
+export interface WorksPageOptions {
+  cursor?: string | null;
+  /** Only works credited to this artist. */
+  creator?: string | null;
+}
+
+function worksQuery({ cursor, creator }: WorksPageOptions): string {
+  const q = new URLSearchParams();
+  if (cursor) q.set("cursor", cursor);
+  if (creator) q.set("creator", creator);
+  const s = q.toString();
+  return s ? `?${s}` : "";
+}
+
+/** T-095 — `GET /v1/artists/:slug/artworks`: more of a profile's works. */
+export async function getArtistWorks(
+  slug: string,
+  opts: WorksPageOptions,
+): Promise<Paginated<ArtworkSummary>> {
+  const res = await apiFetch(
+    `/v1/artists/${encodeURIComponent(slug)}/artworks${worksQuery(opts)}`,
+  );
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(`artist works ${res.status}: ${text || res.statusText}`);
+  }
+  return (await res.json()) as Paginated<ArtworkSummary>;
+}
+
+/** T-095 — `GET /v1/preview/:token/artworks`: more of a draft's works. */
+export async function getDraftPreviewWorks(
+  token: string,
+  opts: WorksPageOptions,
+): Promise<Paginated<ArtworkSummary>> {
+  const res = await apiFetch(
+    `/v1/preview/${encodeURIComponent(token)}/artworks${worksQuery(opts)}`,
+  );
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(`preview works ${res.status}: ${text || res.statusText}`);
+  }
+  return (await res.json()) as Paginated<ArtworkSummary>;
 }
 
 /** T-052 — one row in `GET /v1/me/follows`. */
@@ -2359,6 +2414,8 @@ export interface CreateDraftBody {
   entity_type?: "individual" | "gallery";
   location?: string;
   website_url?: string;
+  /** T-095 — street address; becomes the page's map pin. */
+  address?: string;
   consent_note: string;
 }
 
@@ -2474,7 +2531,11 @@ export async function takedownDraft(id: string): Promise<void> {
  * revoked, claimed or removed — the API doesn't distinguish). */
 export interface DraftPreview {
   artist: ArtistFull;
+  /** First page; `next_cursor` continues it (T-095). */
   artworks: ArtworkSummary[];
+  next_cursor?: string | null;
+  artwork_count?: number;
+  creators?: CreatorCount[];
   locations: PublicArtistLocation[];
   expires_at: string;
 }

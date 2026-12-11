@@ -1,12 +1,11 @@
 import type { Metadata } from "next";
 import { auth } from "@clerk/nextjs/server";
-import Link from "next/link";
 import { TopNav } from "@/components/TopNav";
 import { PreviewActions } from "@/components/PreviewActions";
 import { PreviewGone } from "@/components/PreviewGone";
 import { ArtistLocationsMap } from "@/components/ArtistLocationsMap";
-import { getDraftPreview, getMe, type ArtworkSummary } from "@/lib/api";
-import { formatPrice } from "@/lib/format";
+import { ProfileWorks } from "@/components/ProfileWorks";
+import { getDraftPreview, getMe } from "@/lib/api";
 import { reportError } from "@/lib/reportError";
 import { operatorDetails } from "@/lib/operator";
 
@@ -45,6 +44,7 @@ export default async function PreviewPage({ params }: { params: Params }) {
   if (!data) return <PreviewGone />;
 
   const { artist, artworks, locations } = data;
+  const total = data.artwork_count ?? artworks.length;
   const expires = new Date(data.expires_at).toLocaleDateString("en-GB", {
     day: "numeric",
     month: "long",
@@ -143,66 +143,25 @@ export default async function PreviewPage({ params }: { params: Params }) {
         )}
 
         <section>
-          <h2 className="font-serif text-xl mb-6">Works</h2>
+          <h2 className="font-serif text-xl mb-6">
+            Works
+            {total > artworks.length && (
+              <span className="ml-2 text-base text-muted">{total}</span>
+            )}
+          </h2>
           {artworks.length === 0 ? (
             <p className="text-muted text-sm">No works added to this example yet.</p>
           ) : (
-            <PreviewArtworkGrid items={artworks} token={token} />
+            <ProfileWorks
+              source={{ kind: "preview", token }}
+              initialItems={artworks}
+              initialCursor={data.next_cursor ?? null}
+              total={total}
+              creators={data.creators ?? []}
+            />
           )}
         </section>
       </main>
     </>
-  );
-}
-
-/** Same look as `ArtworkGrid` / `ArtworkCard`, linking to the private
- * artwork page instead of `/artworks/[id]`. No "more like this" tray:
- * it searches published work, which a draft isn't part of. */
-function PreviewArtworkGrid({
-  items,
-  token,
-}: {
-  items: ArtworkSummary[];
-  token: string;
-}) {
-  return (
-    <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6 md:gap-8">
-      {items.map((a) => {
-        const href = `/preview/${token}/artworks/${a.id}`;
-        const title = a.title ?? "Untitled";
-        const price = formatPrice(a.price_cents, a.currency);
-        return (
-          <div key={a.id} className="group">
-            <Link
-              href={href}
-              aria-label={`${title} by ${a.creator_name || a.artist_name}`}
-              className="block bg-surface border border-border overflow-hidden"
-            >
-              {a.primary_image_url ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={a.primary_image_url}
-                  alt={`${title} by ${a.creator_name || a.artist_name}`}
-                  loading="lazy"
-                  className="w-full h-auto block transition-opacity group-hover:opacity-95"
-                />
-              ) : (
-                <div className="aspect-square bg-border" />
-              )}
-            </Link>
-            <div className="mt-2 px-0.5 min-w-0">
-              <p className="text-sm text-muted truncate">{a.creator_name || a.artist_name}</p>
-              <Link
-                href={href}
-                className="text-sm font-serif hover:underline truncate block"
-              >
-                {title}
-              </Link>
-              {price && <div className="text-xs text-muted mt-0.5">{price}</div>}
-            </div>
-          </div>
-        );
-      })}
-    </div>
   );
 }

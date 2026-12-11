@@ -43,4 +43,9 @@ describe("validateDraftForm", () => {
     expect(errs.display_name).toBeTruthy();
     expect(errs.consent_note).toBeTruthy();
   });
+
+  it("caps the address like the API (T-095)", () => {
+    expect(validateDraftForm({ ...ok, address: "46 Ashfield Street" }).address).toBeUndefined();
+    expect(validateDraftForm({ ...ok, address: "a".repeat(501) }).address).toBeTruthy();
+  });
 });

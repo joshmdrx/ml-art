@@ -4,6 +4,8 @@
 //! `/preview/<token>`. Holding the token is the whole credential:
 //!
 //!   - `GET  /v1/preview/:token`        — view the draft (no auth)
+//!   - `GET  /v1/preview/:token/artworks` — next page of its works
+//!     (`?cursor=&creator=`, as `/v1/artists/:slug/artworks`)
 //!   - `GET  /v1/preview/:token/artworks/:id` — one of the draft's works in
 //!     full, so the example page's artworks open like the live ones do
 //!   - `POST /v1/preview/:token/claim`  — link it to the signed-in user;
@@ -22,14 +24,16 @@
 //! Admin side (create, edit, mint links, take down): `admin::drafts`.
 
 use crate::admin::drafts::{clear_editing_sessions, remove_draft, revoke_live_links};
-use crate::artist::{fetch_artist_row_by_id, load_profile, Profile, PREVIEW_ARTWORK_STATUSES};
+use crate::artist::{
+    fetch_artist_row_by_id, load_profile, works_page, Profile, WorksQuery, PREVIEW_ARTWORK_STATUSES,
+};
 use crate::artwork::{load_artwork_full, DetailScope};
 use crate::extractors::AuthedUser;
 use crate::onboarding::AcceptPolicy;
 use crate::studio::me::StudioArtist;
 use crate::AppState;
 use axum::{
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::{HeaderMap, StatusCode},
     Json,
 };
@@ -39,7 +43,7 @@ use ml_art_core::{
     db::Pool,
     error::ApiError,
     events::extract_request_context,
-    models::{ArtistFull, ArtistLocation, ArtworkFull, ArtworkSummary},
+    models::{ArtistFull, ArtistLocation, ArtworkFull, ArtworkSummary, CreatorCount, Paginated},
     policies::{self, Policy},
     preview_token,
 };
@@ -50,7 +54,11 @@ use uuid::Uuid;
 #[derive(Debug, Serialize)]
 pub struct PreviewResponse {
     pub artist: ArtistFull,
+    /// First page; `next_cursor` continues it.
     pub artworks: Vec<ArtworkSummary>,
+    pub next_cursor: Option<String>,
+    pub artwork_count: i64,
+    pub creators: Vec<CreatorCount>,
     pub locations: Vec<ArtistLocation>,
     pub expires_at: DateTime<Utc>,
 }
@@ -97,14 +105,34 @@ pub async fn view(
     let Profile {
         artist,
         artworks,
+        next_cursor,
+        artwork_count,
+        creators,
         locations,
     } = load_profile(&state.pool, row, PREVIEW_ARTWORK_STATUSES).await?;
     Ok(Json(PreviewResponse {
         artist,
         artworks,
+        next_cursor,
+        artwork_count,
+        creators,
         locations,
         expires_at,
     }))
+}
+
+/// More of the draft's works ("Show more", the artist filter).
+pub async fn works(
+    State(state): State<Arc<AppState>>,
+    Path(token): Path<String>,
+    Query(q): Query<WorksQuery>,
+) -> Result<Json<Paginated<ArtworkSummary>>, ApiError> {
+    let (_, artist_id, _) = resolve_live(&state.pool, &token)
+        .await?
+        .ok_or(ApiError::NotFound)?;
+    Ok(Json(
+        works_page(&state.pool, artist_id, PREVIEW_ARTWORK_STATUSES, &q).await?,
+    ))
 }
 
 /// One artwork on the draft, in full. 404 unless the token is live and

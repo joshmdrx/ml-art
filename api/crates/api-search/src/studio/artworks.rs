@@ -630,6 +630,9 @@ pub async fn patch(
             availability    = COALESCE($18, availability),
             external_url    = CASE WHEN $19::boolean THEN $20 ELSE external_url END,
             status          = COALESCE($21, status),
+            -- T-095: a status the owner sets is theirs; the shop sync
+            -- won't un-archive it later.
+            shop_archived_from = CASE WHEN $21::text IS NOT NULL THEN NULL ELSE shop_archived_from END,
             series_id       = CASE WHEN $22::boolean THEN $23::uuid ELSE series_id END,
             weight_grams    = CASE WHEN $24::boolean THEN $25::int ELSE weight_grams END,
             ships_from_country = CASE WHEN $26::boolean THEN $27 ELSE ships_from_country END,

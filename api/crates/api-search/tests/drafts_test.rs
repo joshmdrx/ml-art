@@ -883,3 +883,106 @@ async fn claim_requires_terms_acceptance(pool: PgPool) {
             .unwrap();
     assert!(owner.is_none());
 }
+
+/// T-095 — a big draft (an imported shop) pages through its link, and
+/// the gallery's artist filter works there too.
+#[sqlx::test(migrator = "MIGRATOR", fixtures("seed"))]
+async fn preview_link_pages_through_a_large_draft(pool: PgPool) {
+    let (id, _) = create_draft(&pool, "GALLERY46").await;
+    sqlx::query(
+        r#"
+        INSERT INTO artworks (artist_id, title, status, creator_name, created_at)
+        SELECT $1::uuid, 'Work ' || n, 'draft',
+               CASE WHEN n % 3 = 0 THEN 'Isabella Dyson' END,
+               now() - make_interval(mins => n)
+          FROM generate_series(1, 30) n
+        "#,
+    )
+    .bind(&id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let token = mint_link(&pool, &id).await;
+
+    let (status, bytes) = get_status(
+        app_with_test_auth(pool.clone()),
+        &format!("/v1/preview/{token}"),
+    )
+    .await;
+    assert_eq!(status, 200);
+    let v = json(&bytes);
+    assert_eq!(v["artworks"].as_array().unwrap().len(), 24);
+    assert_eq!(v["artwork_count"], 30);
+    assert_eq!(v["creators"][0]["name"], "Isabella Dyson");
+    assert_eq!(v["creators"][0]["count"], 10);
+    let cursor = v["next_cursor"].as_str().expect("more to show").to_string();
+
+    let (status, bytes) = get_status(
+        app_with_test_auth(pool.clone()),
+        &format!("/v1/preview/{token}/artworks?cursor={cursor}"),
+    )
+    .await;
+    assert_eq!(status, 200);
+    let page = json(&bytes);
+    assert_eq!(page["items"].as_array().unwrap().len(), 6);
+    assert!(page["next_cursor"].is_null());
+
+    let (_, bytes) = get_status(
+        app_with_test_auth(pool.clone()),
+        &format!("/v1/preview/{token}/artworks?creator=Isabella%20Dyson"),
+    )
+    .await;
+    assert_eq!(json(&bytes)["items"].as_array().unwrap().len(), 10);
+
+    let unknown = "0".repeat(64);
+    let (status, _) = get_status(
+        app_with_test_auth(pool.clone()),
+        &format!("/v1/preview/{unknown}/artworks"),
+    )
+    .await;
+    assert_eq!(status, 404);
+}
+
+/// T-095 — an address on a new draft becomes its first location, so the
+/// preview's map gets a pin once the geocode lands.
+#[sqlx::test(migrator = "MIGRATOR", fixtures("seed"))]
+async fn draft_address_becomes_a_location(pool: PgPool) {
+    let (status, bytes) = send_authed(
+        app_with_test_auth(pool.clone()),
+        "POST",
+        "/v1/admin/drafts",
+        ADMIN,
+        Some(
+            r#"{"display_name":"GALLERY46","address":" 46 Ashfield Street, London E1 2AJ ","website_url":"https://gallery46.co.uk","consent_note":"Said yes"}"#,
+        ),
+    )
+    .await;
+    assert_eq!(status, 201, "{}", String::from_utf8_lossy(&bytes));
+    let id = json(&bytes)["id"].as_str().unwrap().to_string();
+    let loc: (String, String, String, Option<String>) = sqlx::query_as(
+        "SELECT kind, name, address, website_url FROM artist_locations WHERE artist_id = $1::uuid",
+    )
+    .bind(&id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        loc,
+        (
+            "gallery".into(),
+            "GALLERY46".into(),
+            "46 Ashfield Street, London E1 2AJ".into(),
+            Some("https://gallery46.co.uk".into())
+        )
+    );
+
+    // Without one, no location.
+    let (other, _) = create_draft(&pool, "Print Club").await;
+    let n: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM artist_locations WHERE artist_id = $1::uuid")
+            .bind(&other)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(n, 0);
+}

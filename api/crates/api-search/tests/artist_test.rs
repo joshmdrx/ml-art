@@ -131,3 +131,107 @@ async fn artist_detail_empty_locations_for_artist_without_any(pool: PgPool) {
     assert_eq!(status, 200);
     assert!(detail.locations.is_empty());
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// T-095 — paging a long profile, and a gallery's artist filter
+// ─────────────────────────────────────────────────────────────────────────────
+
+#[derive(Deserialize, Debug)]
+struct Creator {
+    name: String,
+    count: i64,
+}
+
+#[derive(Deserialize, Debug)]
+struct PageWithCursor {
+    items: Vec<Summary>,
+    next_cursor: Option<String>,
+}
+
+#[derive(Deserialize, Debug)]
+struct LongDetail {
+    artworks: PageWithCursor,
+    artwork_count: i64,
+    creators: Vec<Creator>,
+}
+
+/// Alice becomes a gallery with 60 more published works: 40 credited to
+/// "Ada Lane", 20 to "Ben Moss" (plus her 2 seeded, uncredited ones).
+async fn long_gallery(pool: &PgPool) {
+    sqlx::query("UPDATE artists SET entity_type = 'gallery' WHERE slug = 'alice-test'")
+        .execute(pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        r#"
+        INSERT INTO artworks (artist_id, title, currency, availability, status, published_at, creator_name)
+        SELECT 'aaa11111-1111-1111-1111-111111111111', 'Work ' || n, 'GBP', 'available', 'published',
+               now() - make_interval(mins => n),
+               CASE WHEN n <= 40 THEN 'Ada Lane' ELSE 'Ben Moss' END
+          FROM generate_series(1, 60) n
+        "#,
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+#[sqlx::test(migrator = "MIGRATOR", fixtures("seed"))]
+async fn long_profiles_page_through_every_work(pool: PgPool) {
+    long_gallery(&pool).await;
+    let app = app_keyword_only(pool);
+    let (status, d): (_, LongDetail) = get_json(app.clone(), "/v1/artists/alice-test").await;
+    assert_eq!(status, 200);
+    assert_eq!(d.artwork_count, 62);
+    assert_eq!(d.artworks.items.len(), 24);
+    let names: Vec<(&str, i64)> = d
+        .creators
+        .iter()
+        .map(|c| (c.name.as_str(), c.count))
+        .collect();
+    assert_eq!(names, [("Ada Lane", 40), ("Ben Moss", 20)]);
+
+    // Follow the cursor to the end: every work exactly once.
+    let mut seen: Vec<String> = d
+        .artworks
+        .items
+        .iter()
+        .filter_map(|s| s.title.clone())
+        .collect();
+    let mut cursor = d.artworks.next_cursor;
+    while let Some(c) = cursor {
+        let (status, page): (_, PageWithCursor) = get_json(
+            app.clone(),
+            &format!("/v1/artists/alice-test/artworks?cursor={c}"),
+        )
+        .await;
+        assert_eq!(status, 200);
+        seen.extend(page.items.iter().filter_map(|s| s.title.clone()));
+        cursor = page.next_cursor;
+    }
+    assert_eq!(seen.len(), 62);
+    seen.sort();
+    seen.dedup();
+    assert_eq!(seen.len(), 62);
+
+    // One artist's works only.
+    let (_, page): (_, PageWithCursor) = get_json(
+        app.clone(),
+        "/v1/artists/alice-test/artworks?creator=Ben%20Moss",
+    )
+    .await;
+    assert_eq!(page.items.len(), 20);
+    assert!(page.next_cursor.is_none());
+
+    let (status, _) = get_status(app, "/v1/artists/alice-test/artworks?cursor=!!").await;
+    assert_eq!(status, 400);
+}
+
+#[sqlx::test(migrator = "MIGRATOR", fixtures("seed"))]
+async fn artist_pages_list_no_creators(pool: PgPool) {
+    let app = app_keyword_only(pool);
+    let (_, d): (_, LongDetail) = get_json(app, "/v1/artists/alice-test").await;
+    assert_eq!(d.artwork_count, 2);
+    assert!(d.creators.is_empty());
+    assert!(d.artworks.next_cursor.is_none());
+}

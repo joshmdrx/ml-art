@@ -115,6 +115,22 @@ pub struct ArtistDetail {
     /// dashboard count.
     #[serde(default)]
     pub follower_count: i32,
+    /// T-095 — how many works the page has in all (`artworks` is the
+    /// first page; more via `/v1/artists/:slug/artworks?cursor=`).
+    #[serde(default)]
+    pub artwork_count: i64,
+    /// T-095 — on a gallery's page, the artists its works are credited
+    /// to, most works first. Empty for an artist's own page.
+    #[serde(default)]
+    pub creators: Vec<CreatorCount>,
+}
+
+/// T-095 — one artist on a gallery's page and how many works they have
+/// there; drives the artist filter.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CreatorCount {
+    pub name: String,
+    pub count: i64,
 }
 
 /// A physical place where an artist's work can be seen — gallery the
