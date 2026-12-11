@@ -117,7 +117,12 @@ impl From<FetchError> for ImportError {
         match e {
             FetchError::BadUrl => ImportError::BadUrl,
             FetchError::Blocked => ImportError::Blocked,
-            other => ImportError::Upstream(other.to_string()),
+            // Busy or down: worth trying again later.
+            e @ (FetchError::Status(429) | FetchError::Status(500..) | FetchError::Network(_)) => {
+                ImportError::Upstream(e.to_string())
+            }
+            // Anything else (404, an HTML page…) just isn't a shop feed.
+            FetchError::Status(_) | FetchError::TooLarge => ImportError::NoShop,
         }
     }
 }
@@ -227,6 +232,9 @@ async fn try_origin(fetcher: &Fetcher, origin: &str) -> Result<Option<Shop>, Imp
             }));
         }
         Err(ImportError::Blocked) => return Err(ImportError::Blocked),
+        // A Big Cartel or Shopify address that's busy or down is still a
+        // shop: say so, rather than "couldn't find a shop".
+        Err(e @ ImportError::Upstream(_)) if is_shop_host(origin) => return Err(e),
         _ => {}
     }
     let woo_first = format!("{origin}/wp-json/wc/store/v1/products?per_page=100&page=1");
@@ -264,6 +272,13 @@ fn cap(mut products: Vec<Product>) -> (Vec<Product>, bool) {
 }
 
 /// Origins of Big Cartel / Shopify shops linked from a page.
+fn is_shop_host(origin: &str) -> bool {
+    url::Url::parse(origin)
+        .ok()
+        .and_then(|u| u.host_str().map(str::to_owned))
+        .is_some_and(|h| h.ends_with(".bigcartel.com") || h.ends_with(".myshopify.com"))
+}
+
 pub fn linked_shop_origins(html: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for chunk in html.split(['"', '\'']) {
@@ -589,6 +604,21 @@ fn to_cents(major: f64) -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn busy_shops_say_try_again_and_missing_feeds_say_no_shop() {
+        let up = |e| matches!(ImportError::from(e), ImportError::Upstream(_));
+        assert!(up(FetchError::Status(429)));
+        assert!(up(FetchError::Status(503)));
+        assert!(up(FetchError::Network("timed out".into())));
+        assert!(matches!(
+            ImportError::from(FetchError::Status(404)),
+            ImportError::NoShop
+        ));
+        assert!(is_shop_host("https://gallery46shop.bigcartel.com"));
+        assert!(is_shop_host("https://x.myshopify.com"));
+        assert!(!is_shop_host("https://gallery46.co.uk"));
+    }
     use std::collections::HashMap;
 
     fn json(v: Value) -> (String, Vec<u8>) {

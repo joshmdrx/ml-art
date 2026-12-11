@@ -3,6 +3,20 @@
 Engineering-facing log of what shipped, in date order. Strategic / architectural
 rationale lives in `decisions.md`.
 
+## 2026-12-11 — T-095 fixes from the first live import
+
+- The first real import (GALLERY46, 422 listings) hit Jina's burst rate
+  limit on 411 works. An image embedding that fails no longer fails the
+  work: the work keeps its pictures and a `ShopImportEmbed` job retries
+  the embedding from the stored copy, held back 1–15 minutes and up to
+  8 times (`EnqueueOpts.delay_seconds`, which is SQS `DelaySeconds` /
+  Postgres `next_run_at`). A re-import now fills in sizes as well as
+  pictures for works an earlier run left without them.
+- A Big Cartel or Shopify address that answers 429/5xx or times out now
+  says "try again in a few minutes" instead of "couldn't find a shop".
+- The import panel's primary buttons used `bg-fg text-bg`, which aren't
+  theme colours, so they rendered unstyled; now `bg-foreground text-background`.
+
 ## 2026-12-11 — T-095: Import works from a shop; artist credits on gallery pages
 
 `/studio/import` reads a page's Big Cartel, Shopify or WooCommerce shop

@@ -157,6 +157,14 @@ pub enum JobEvent {
     /// T-095 — daily: start a sync run for every shop with sync on.
     /// Fired by EventBridge.
     ShopSyncKickoff {},
+    /// T-095 — embed an imported work's primary image for visual search,
+    /// when the import couldn't (the embedding API rate-limits bursts).
+    /// Re-enqueues itself with a randomised delay on failure.
+    ShopImportEmbed {
+        artwork_id: Uuid,
+        #[serde(default)]
+        attempt: u32,
+    },
 }
 
 impl JobEvent {
@@ -185,6 +193,7 @@ impl JobEvent {
             JobEvent::ShopImportRun { .. } => "shop_import_run",
             JobEvent::ShopImportItem { .. } => "shop_import_item",
             JobEvent::ShopSyncKickoff {} => "shop_sync_kickoff",
+            JobEvent::ShopImportEmbed { .. } => "shop_import_embed",
         }
     }
 }
@@ -201,6 +210,9 @@ pub struct EnqueueOpts {
     /// Override the per-job retry limit. Defaults to the column
     /// default (5).
     pub max_attempts: Option<i32>,
+    /// Hold the job back this many seconds before it can run (SQS caps
+    /// this at 900). Used to pace retries against rate-limited APIs.
+    pub delay_seconds: Option<u32>,
 }
 
 /// Job-queue driver. Picked at boot based on whether
@@ -289,7 +301,9 @@ impl JobsBackend {
                 Ok(())
             }
             Inner::Postgres { pool } => postgres::enqueue(pool, event, opts).await,
-            Inner::Sqs { client, queue_url } => sqs::enqueue(client, queue_url, event).await,
+            Inner::Sqs { client, queue_url } => {
+                sqs::enqueue(client, queue_url, event, opts.delay_seconds).await
+            }
         }
     }
 }
@@ -351,8 +365,8 @@ pub mod postgres {
         // same key is a silent no-op.
         sqlx::query(
             r#"
-            INSERT INTO jobs (kind, payload, idempotency_key, max_attempts)
-            VALUES ($1, $2, $3, $4)
+            INSERT INTO jobs (kind, payload, idempotency_key, max_attempts, next_run_at)
+            VALUES ($1, $2, $3, $4, now() + make_interval(secs => $5))
             ON CONFLICT (idempotency_key) DO NOTHING
             "#,
         )
@@ -360,6 +374,7 @@ pub mod postgres {
         .bind(payload)
         .bind(opts.idempotency_key)
         .bind(max_attempts)
+        .bind(f64::from(opts.delay_seconds.unwrap_or(0)))
         .execute(pool)
         .await?;
         Ok(())
@@ -512,6 +527,7 @@ pub mod sqs {
         client: &aws_sdk_sqs::Client,
         queue_url: &str,
         event: JobEvent,
+        delay_seconds: Option<u32>,
     ) -> Result<(), JobsError> {
         let kind = event.kind();
         // Serialize the full tagged shape — same as Postgres but with
@@ -524,6 +540,7 @@ pub mod sqs {
             .send_message()
             .queue_url(queue_url)
             .message_body(body)
+            .set_delay_seconds(delay_seconds.map(|d| d.min(900) as i32))
             .message_attributes(
                 "kind",
                 MessageAttributeValue::builder()
@@ -715,6 +732,14 @@ pub async fn handle(event: JobEvent, deps: &JobsDeps) -> Result<(), HandlerError
             crate::shop_import::jobs::sync_kickoff(deps)
                 .await
                 .map_err(|e| HandlerError::Domain(format!("shop_sync_kickoff: {e}")))?;
+        }
+        JobEvent::ShopImportEmbed {
+            artwork_id,
+            attempt,
+        } => {
+            crate::shop_import::jobs::embed(deps, artwork_id, attempt)
+                .await
+                .map_err(|e| HandlerError::Domain(format!("shop_import_embed: {e}")))?;
         }
     }
     Ok(())

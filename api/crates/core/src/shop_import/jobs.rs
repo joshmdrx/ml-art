@@ -235,6 +235,7 @@ struct ExistingRow {
     availability: String,
     external_url: Option<String>,
     removed: bool,
+    no_dims: bool,
     has_image: bool,
 }
 
@@ -285,6 +286,7 @@ async fn import_one(
         r#"
         SELECT a.id, a.price_cents, a.currency, a.availability, a.external_url,
                a.removed_by_admin_at IS NOT NULL AS removed,
+               a.dimensions IS NULL AS no_dims,
                EXISTS (SELECT 1 FROM artwork_images ai WHERE ai.artwork_id = a.id AND ai.is_primary)
                    AS has_image
           FROM artworks a
@@ -303,6 +305,7 @@ async fn import_one(
         availability: avail,
         external_url: link,
         removed,
+        no_dims,
         has_image,
     }) = existing
     {
@@ -332,7 +335,14 @@ async fn import_one(
             .await?;
         }
         if !has_image {
-            attach_images(deps, row.artist_id, id, p, None)
+            // An earlier run created the work but its images never
+            // arrived: finish it, sizes included unless set since.
+            let sizes = if no_dims {
+                Some(parse_product(p).sizes_cm)
+            } else {
+                None
+            };
+            attach_images(deps, row.artist_id, id, p, sizes.as_deref())
                 .await
                 .map_err(|e| ItemError {
                     artwork_id: Some(id),
@@ -442,21 +452,27 @@ async fn attach_images(
         let wh = crate::images::probe_image_dimensions(&got.bytes);
         let key = format!("uploads/shop/{artist_id}/{artwork_id}-{i}.{ext}");
         let is_primary = attached == 0;
-        if is_primary {
-            // Embed before the bytes move into the store.
-            if deps.embedder.enabled() {
-                let v = deps
-                    .embedder
-                    .embed_image_from_bytes(mime, &got.bytes)
+        // Embed before the bytes move into the store. The embedding API
+        // rate-limits bursts (a 400-work import is one), so a failure here
+        // doesn't fail the work: `ShopImportEmbed` retries later, paced,
+        // from the stored copy.
+        let mut embed_later = false;
+        if is_primary && deps.embedder.enabled() {
+            match deps.embedder.embed_image_from_bytes(mime, &got.bytes).await {
+                Ok(v) => {
+                    crate::artwork_embeddings::write(
+                        &deps.pool,
+                        artwork_id,
+                        deps.embedder.model_name(),
+                        deps.embedder.model_version(),
+                        &v,
+                    )
                     .await?;
-                crate::artwork_embeddings::write(
-                    &deps.pool,
-                    artwork_id,
-                    deps.embedder.model_name(),
-                    deps.embedder.model_version(),
-                    &v,
-                )
-                .await?;
+                }
+                Err(e) => {
+                    tracing::info!(%artwork_id, error = %e, "shop import: embedding deferred");
+                    embed_later = true;
+                }
             }
         }
         deps.object_store.put(&key, got.bytes, mime).await?;
@@ -489,6 +505,9 @@ async fn attach_images(
                 },
             )
             .await?;
+        if embed_later {
+            enqueue_embed(deps, artwork_id, 0).await?;
+        }
         if is_primary {
             if let Some(sizes) = sizes_cm {
                 if let Some((w, h, d)) = orient_sizes(sizes, wh) {
@@ -510,6 +529,77 @@ async fn attach_images(
         anyhow::bail!(last_err.unwrap_or_else(|| "no usable images".into()));
     }
     Ok(())
+}
+
+/// Give up on a work's embedding after this many paced retries; it then
+/// just doesn't show up in "similar works" until a re-import.
+const EMBED_MAX_ATTEMPTS: u32 = 8;
+
+async fn enqueue_embed(deps: &JobsDeps, artwork_id: Uuid, attempt: u32) -> anyhow::Result<()> {
+    // Spread retries out so a burst of deferred works doesn't hit the
+    // rate limit together again: 1–5 minutes, growing with each attempt,
+    // capped at SQS's 15-minute maximum.
+    let jitter = (artwork_id.as_u128() % 240) as u32;
+    let delay = ((60 + jitter) * (attempt + 1)).min(900);
+    deps.jobs
+        .enqueue(
+            JobEvent::ShopImportEmbed {
+                artwork_id,
+                attempt,
+            },
+            EnqueueOpts {
+                delay_seconds: Some(delay),
+                ..Default::default()
+            },
+        )
+        .await?;
+    Ok(())
+}
+
+/// `ShopImportEmbed`: embed an imported work's primary image from the
+/// stored copy, re-enqueueing itself (paced) while the API says no.
+pub async fn embed(deps: &JobsDeps, artwork_id: Uuid, attempt: u32) -> anyhow::Result<()> {
+    if !deps.embedder.enabled() {
+        return Ok(());
+    }
+    let key: Option<String> = sqlx::query_scalar(
+        r#"
+        SELECT ai.s3_key
+          FROM artwork_images ai
+          JOIN artworks a ON a.id = ai.artwork_id
+         WHERE ai.artwork_id = $1 AND ai.is_primary AND a.deleted_at IS NULL
+           AND NOT EXISTS (
+               SELECT 1 FROM artwork_embeddings e
+                WHERE e.artwork_id = a.id AND e.model_name = $2 AND e.model_version = $3)
+        "#,
+    )
+    .bind(artwork_id)
+    .bind(deps.embedder.model_name())
+    .bind(deps.embedder.model_version())
+    .fetch_optional(&deps.pool)
+    .await?;
+    let Some(key) = key else {
+        return Ok(()); // gone, or already embedded
+    };
+    let url = deps.object_store.public_url(&key);
+    match deps.embedder.embed_image_from_url(&url).await {
+        Ok(v) => {
+            crate::artwork_embeddings::write(
+                &deps.pool,
+                artwork_id,
+                deps.embedder.model_name(),
+                deps.embedder.model_version(),
+                &v,
+            )
+            .await?;
+            Ok(())
+        }
+        Err(e) if attempt + 1 < EMBED_MAX_ATTEMPTS => {
+            tracing::info!(%artwork_id, attempt, error = %e, "shop import: embedding retry");
+            enqueue_embed(deps, artwork_id, attempt + 1).await
+        }
+        Err(e) => Err(e.context("embedding kept failing")),
+    }
 }
 
 /// Trust the bytes over the header: shops sometimes serve JPEGs as

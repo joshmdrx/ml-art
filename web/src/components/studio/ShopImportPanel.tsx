@@ -234,7 +234,7 @@ function ConnectedShop({ status, onChanged }: { status: ShopStatus; onChanged: (
             type="button"
             onClick={publish}
             disabled={pending}
-            className="text-sm px-3 py-1.5 bg-fg text-bg disabled:opacity-50 shrink-0"
+            className="text-sm px-3 py-1.5 bg-foreground text-background disabled:opacity-50 shrink-0"
           >
             {pending ? "Publishing…" : "Publish imported works"}
           </button>
@@ -468,7 +468,7 @@ function ImportForm({
               type="button"
               onClick={onImport}
               disabled={importing || busy}
-              className="text-sm px-3 py-1.5 bg-fg text-bg disabled:opacity-50"
+              className="text-sm px-3 py-1.5 bg-foreground text-background disabled:opacity-50"
             >
               {importing ? "Starting…" : `Import ${preview.product_count} ${preview.product_count === 1 ? "listing" : "listings"}`}
             </button>

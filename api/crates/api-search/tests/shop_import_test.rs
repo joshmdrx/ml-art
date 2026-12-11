@@ -449,3 +449,99 @@ async fn a_second_import_while_one_runs_is_refused(pool: PgPool) {
     let (status, _) = send_authed(app, "POST", "/v1/studio/shop/import", ALICE, Some(body)).await;
     assert_eq!(status, 409);
 }
+
+/// Jina rate-limits a 400-work import. The work must still come in with
+/// its picture; the embedding is retried later by a paced job.
+#[sqlx::test(migrator = "MIGRATOR", fixtures("seed"))]
+async fn a_rate_limited_embedding_is_deferred_not_failed(pool: PgPool) {
+    make_gallery(&pool).await;
+    let fetcher = Fetcher::fixed(feed(products()));
+    let store = ObjectStore::for_tests("uploads");
+    let app = app_with_fetcher(pool.clone(), fetcher.clone(), store.clone());
+    let (status, _) = send_authed(
+        app,
+        "POST",
+        "/v1/studio/shop/import",
+        ALICE,
+        Some(r#"{"url":"g46.bigcartel.com","rights_confirmed":true}"#),
+    )
+    .await;
+    assert_eq!(status, 202);
+
+    let mut d = deps(&pool, fetcher, store);
+    d.embedder = Embedder::rate_limited_for_tests(pool.clone());
+    drain(&pool, &d).await;
+
+    let statuses: Vec<String> =
+        sqlx::query_scalar("SELECT status FROM shop_import_items ORDER BY status")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(statuses, ["created", "created", "skipped"]);
+    let (images, embeddings): (i64, i64) = sqlx::query_as(
+        r#"
+        SELECT (SELECT count(*) FROM artwork_images ai JOIN artworks a ON a.id = ai.artwork_id
+                 WHERE a.shop_source_id IS NOT NULL),
+               (SELECT count(*) FROM artwork_embeddings e JOIN artworks a ON a.id = e.artwork_id
+                 WHERE a.shop_source_id IS NOT NULL)
+        "#,
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!((images, embeddings), (2, 0));
+
+    // One embed retry per work, held back so they don't burst again.
+    let held: Vec<(Value, bool)> = sqlx::query_as(
+        "SELECT payload, next_run_at > now() + interval '30 seconds' FROM jobs WHERE kind = 'shop_import_embed'",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(held.len(), 2);
+    assert!(held.iter().all(|(_, later)| *later));
+
+    // Still limited: the retry re-queues itself with the next attempt.
+    let artwork_id: Uuid = serde_json::from_value(held[0].0["artwork_id"].clone()).unwrap();
+    jobs::handle(
+        JobEvent::ShopImportEmbed {
+            artwork_id,
+            attempt: 0,
+        },
+        &d,
+    )
+    .await
+    .unwrap();
+    let attempts: Vec<i64> = sqlx::query_scalar(
+        "SELECT (payload->>'attempt')::bigint FROM jobs WHERE kind = 'shop_import_embed' AND payload->>'artwork_id' = $1 ORDER BY 1",
+    )
+    .bind(artwork_id.to_string())
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(attempts, [0, 1]);
+
+    // The limit lifts: the retry embeds from the stored copy.
+    d.embedder = Embedder::with_fixed_vector(
+        pool.clone(),
+        "jina-clip-v2".into(),
+        "1".into(),
+        pgvector::Vector::from(vec![0.1_f32; 1024]),
+    );
+    jobs::handle(
+        JobEvent::ShopImportEmbed {
+            artwork_id,
+            attempt: 1,
+        },
+        &d,
+    )
+    .await
+    .unwrap();
+    let n: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM artwork_embeddings WHERE artwork_id = $1")
+            .bind(artwork_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(n, 1);
+}

@@ -33,6 +33,9 @@ struct Inner {
     /// directly without hitting Jina. Production code never sets it; tests
     /// construct via `Embedder::with_fixed_vector(...)`.
     fixed_vector: Option<Vector>,
+    /// Test-only: every image embed fails as if rate-limited. Set via
+    /// `Embedder::rate_limited_for_tests`.
+    always_fail: bool,
 }
 
 impl Embedder {
@@ -54,6 +57,7 @@ impl Embedder {
                 http,
                 pool,
                 fixed_vector: None,
+                always_fail: false,
             }),
         }
     }
@@ -75,6 +79,23 @@ impl Embedder {
                 http: reqwest::Client::new(),
                 pool,
                 fixed_vector: Some(vector),
+                always_fail: false,
+            }),
+        }
+    }
+
+    /// Construct an embedder that's enabled but fails every image embed
+    /// the way a rate-limited Jina does. Integration tests only.
+    pub fn rate_limited_for_tests(pool: Pool) -> Self {
+        Self {
+            inner: Arc::new(Inner {
+                api_key: Some("test-stub".to_string()),
+                model_name: "jina-clip-v2".to_string(),
+                model_version: "1".to_string(),
+                http: reqwest::Client::new(),
+                pool,
+                fixed_vector: None,
+                always_fail: true,
             }),
         }
     }
@@ -91,6 +112,7 @@ impl Embedder {
                 http: reqwest::Client::new(),
                 pool,
                 fixed_vector: None,
+                always_fail: false,
             }),
         }
     }
@@ -162,6 +184,9 @@ impl Embedder {
     pub async fn embed_image_from_url(&self, url: &str) -> anyhow::Result<Vector> {
         // Test escape hatch — same shape as embed_text. Lets integration
         // tests exercise `process_image` end-to-end without hitting Jina.
+        if self.inner.always_fail {
+            anyhow::bail!("HTTP status client error (429 Too Many Requests)");
+        }
         if let Some(v) = &self.inner.fixed_vector {
             return Ok(v.clone());
         }
@@ -188,6 +213,9 @@ impl Embedder {
         mime_type: &str,
         bytes: &[u8],
     ) -> anyhow::Result<Vector> {
+        if self.inner.always_fail {
+            anyhow::bail!("HTTP status client error (429 Too Many Requests)");
+        }
         if let Some(v) = &self.inner.fixed_vector {
             return Ok(v.clone());
         }
