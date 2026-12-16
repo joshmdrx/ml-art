@@ -12,7 +12,11 @@ pub async fn make_pool(database_url: &str) -> Result<Pool, sqlx::Error> {
     PgPoolOptions::new()
         .max_connections(8)
         .min_connections(0)
-        .acquire_timeout(Duration::from_secs(5))
+        // T-094 — 12s, not 5s: with the lazy pool the first query after
+        // Neon scales to zero waits for the compute to wake, and wakes
+        // over 5s turned into 500s (3 in the week to 2026-12-13). Stays
+        // under the web Lambda's 20s timeout and API Gateway's 29s.
+        .acquire_timeout(Duration::from_secs(12))
         .idle_timeout(Some(Duration::from_secs(60)))
         // Lambdas can sit warm with idle connections; Neon scales to zero,
         // so we want to release connections after a minute of idle.

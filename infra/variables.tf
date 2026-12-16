@@ -103,9 +103,9 @@ variable "web_lambda_memory_mb" {
 }
 
 variable "web_lambda_timeout_s" {
-  description = "Per-request timeout. SSR pages should resolve in <2s; 10s gives headroom for the slow tail without letting a runaway request burn budget."
+  description = "Per-request timeout. SSR pages should resolve in <2s; 20s covers a cold web + api start plus a Neon wake (the api waits up to 12s for a DB connection, T-094) without letting a runaway request burn budget."
   type        = number
-  default     = 10
+  default     = 20
 }
 
 variable "web_lambda_architecture" {
