@@ -461,7 +461,7 @@ resource "aws_wafv2_regex_pattern_set" "web_declared_crawlers" {
 
   # Search engines.
   regular_expression {
-    regex_string = "googlebot|google-inspectiontool|googleother|storebot-google|adsbot-google|feedfetcher-google|google-read-aloud|bingbot|bingpreview|msnbot|duckduckbot|applebot|yandexbot"
+    regex_string = "googlebot|google-inspectiontool|storebot-google|adsbot-google|feedfetcher-google|google-read-aloud|bingbot|bingpreview|msnbot|duckduckbot|applebot|yandexbot"
   }
   # AI search + user-initiated fetches (not training crawlers).
   regular_expression {
@@ -473,6 +473,33 @@ resource "aws_wafv2_regex_pattern_set" "web_declared_crawlers" {
   }
   regular_expression {
     regex_string = "embedly|iframely|mastodon|bluesky|cardyb|snapchat|viber|google-pagerenderer"
+  }
+}
+
+# Paths only secrets / CMS scanners ask for: dotfiles (except
+# /.well-known), env and credential files, WordPress, PHP. None exist on
+# this Next.js app, but each probe still ran the web Lambda to render a
+# 404 — one scanner sent ~1k in a morning (2026-12-13). Matched against
+# the lowercased path. WAF regex has no lookaround, so dotfiles are
+# listed rather than "anything but .well-known".
+resource "aws_wafv2_regex_pattern_set" "web_probe_paths" {
+  provider = aws.us_east_1
+
+  name        = "${var.name_prefix}-web-probe-paths"
+  description = "Paths requested only by secrets / CMS scanners - T-092, 2026-12"
+  scope       = "CLOUDFRONT"
+
+  regular_expression {
+    regex_string = "^/\\.(git|env|ssh|aws|azure|gcp|config|svn|hg|idea|vscode|kube|m2|circleci|github|gitlab|docker|claude|continue|ds_store|npmrc|htaccess|htpasswd|bash_history)"
+  }
+  regular_expression {
+    regex_string = "^/(wp-|wordpress|xmlrpc\\.php|actuator|_profiler|phpinfo|phpmyadmin|cgi-bin|vendor/|administrator|config(/|\\.|$))"
+  }
+  regular_expression {
+    regex_string = "\\.(php|asp|aspx|jsp|cgi|sql|bak|env|ini|yml|yaml)$"
+  }
+  regular_expression {
+    regex_string = "^/[^/]*(credentials|secrets?)[^/]*\\.json$"
   }
 }
 
@@ -938,6 +965,36 @@ resource "aws_wafv2_web_acl" "web" {
     visibility_config {
       cloudwatch_metrics_enabled = true
       metric_name                = "${var.name_prefix}-web-pages-fetch-metadata"
+      sampled_requests_enabled   = true
+    }
+  }
+
+  # T-092 (2026-12-16): secrets / CMS scanner paths — see the
+  # web_probe_paths pattern set.
+  rule {
+    name     = "BlockProbePaths"
+    priority = 8
+
+    action {
+      block {}
+    }
+
+    statement {
+      regex_pattern_set_reference_statement {
+        arn = aws_wafv2_regex_pattern_set.web_probe_paths.arn
+        field_to_match {
+          uri_path {}
+        }
+        text_transformation {
+          priority = 0
+          type     = "LOWERCASE"
+        }
+      }
+    }
+
+    visibility_config {
+      cloudwatch_metrics_enabled = true
+      metric_name                = "${var.name_prefix}-web-probe-paths"
       sampled_requests_enabled   = true
     }
   }

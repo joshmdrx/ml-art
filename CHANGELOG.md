@@ -3,6 +3,24 @@
 Engineering-facing log of what shipped, in date order. Strategic / architectural
 rationale lives in `decisions.md`.
 
+## 2026-12-16 — T-094: Wait for a waking Neon instead of erroring
+
+With the lazy pool, the first query after Neon scales to zero waits for
+the compute to wake; the 5s `acquire_timeout` turned wakes over 5s into
+500s (3 in the week to 12-13, each tripping the api 5xx alarm). Now 12s,
+and the web Lambda timeout goes 10s → 20s so a cold web + api start plus
+a slow wake still fits (API Gateway caps at 29s).
+
+## 2026-12-16 — T-092: GoogleOther disallowed; scanner paths blocked
+
+`GoogleOther` (Google's general-purpose crawler, not Search) made ~4k
+page loads on 12-13 and kept Neon awake all day: now disallowed in
+robots.txt and dropped from the WAF's declared-crawler exemption.
+Googlebot is unaffected. New WAF rule `BlockProbePaths` 403s dotfiles
+(except `/.well-known`), env/credential files, WordPress and PHP paths —
+one scanner sent ~1k such requests in a morning, each rendering a 404 on
+the web Lambda.
+
 ## 2026-12-11 — T-096: publish from the studio, gallery artist order
 
 - **"Publish your page" in the studio.** A claimed draft landed in a

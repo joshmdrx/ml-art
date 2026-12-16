@@ -20,7 +20,8 @@ import type { MetadataRoute } from "next";
  * kept Neon awake. It's also WAF-blocked; this tells it politely.
  * Meta link previews (`facebookexternalhit`) are unaffected.
  * `ElevenlabsCrawler` (T-092, 2026-12-06) gets the same treatment:
- * ~1.9k artwork-page loads in three days.
+ * ~1.9k artwork-page loads in three days. `GoogleOther` (2026-12-16)
+ * likewise; it isn't the Search crawler, so indexing is unaffected.
  *
  * The authed routes are hygiene, not cost: they redirect to Clerk
  * sign-in, so disallowing them just keeps sign-in pages out of the
@@ -47,6 +48,10 @@ export default function robots(): MetadataRoute.Robots {
       { userAgent: "meta-externalagent", disallow: "/" },
       // T-092 — ElevenLabs' crawler; also blocked at the WAF.
       { userAgent: "ElevenlabsCrawler", disallow: "/" },
+      // T-092 — Google's general-purpose crawler (research / product
+      // fetches, not Search indexing): ~4k page loads on 2026-12-13,
+      // keeping Neon awake all day. Googlebot is unaffected.
+      { userAgent: "GoogleOther", disallow: "/" },
     ],
     sitemap: "https://wander.gallery/sitemap.xml",
   };
