@@ -999,6 +999,74 @@ resource "aws_wafv2_web_acl" "web" {
     }
   }
 
+  # T-092 (2026-12-29): over Christmas ~110 cloud-hosted IPs (Google
+  # Cloud, NL/DE/SG hosting) sent ~80% of allowed requests, each walking
+  # 100-160 pages with current Chrome UAs and full browser headers, so
+  # none of the header or UA tests above catch them. People don't browse
+  # from data centres. AWS's managed HostingProviderIPList flags those
+  # ranges; declared crawlers + link-preview bots (several run on cloud
+  # hosts: Slack, ChatGPT-User, …) are scoped out. The group's
+  # AnonymousIPList (VPNs, Tor, proxies) only counts — real visitors use
+  # VPNs.
+  #
+  # ROLLOUT: HostingProviderIPList is in count mode first, to check from
+  # the WAF logs (label awswaf:managed:aws:anonymous-ip-list:
+  # HostingProviderIPList) that no real browsers match — e.g. iCloud
+  # Private Relay egress. Remove its override to start blocking.
+  rule {
+    name     = "BlockHostingProviders"
+    priority = 9
+
+    override_action {
+      none {}
+    }
+
+    statement {
+      managed_rule_group_statement {
+        name        = "AWSManagedRulesAnonymousIpList"
+        vendor_name = "AWS"
+
+        rule_action_override {
+          name = "AnonymousIPList"
+          action_to_use {
+            count {}
+          }
+        }
+        rule_action_override {
+          name = "HostingProviderIPList"
+          action_to_use {
+            count {}
+          }
+        }
+
+        scope_down_statement {
+          not_statement {
+            statement {
+              regex_pattern_set_reference_statement {
+                arn = aws_wafv2_regex_pattern_set.web_declared_crawlers.arn
+                field_to_match {
+                  single_header {
+                    name = "user-agent"
+                  }
+                }
+                text_transformation {
+                  priority = 0
+                  type     = "LOWERCASE"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+
+    visibility_config {
+      cloudwatch_metrics_enabled = true
+      metric_name                = "${var.name_prefix}-web-hosting-providers"
+      sampled_requests_enabled   = true
+    }
+  }
+
   visibility_config {
     cloudwatch_metrics_enabled = true
     metric_name                = "${var.name_prefix}-web"
