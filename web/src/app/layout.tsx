@@ -3,6 +3,7 @@ import { ClerkProvider } from "@clerk/nextjs";
 import { Geist, Geist_Mono, Instrument_Serif } from "next/font/google";
 import { Toaster } from "sonner";
 import { AnonymousMergeBridge } from "@/components/AnonymousMergeBridge";
+import { PageViewTracker } from "@/components/PageViewTracker";
 import { ConfirmDialogProvider } from "@/components/ui/ConfirmDialog";
 import "./globals.css";
 
@@ -96,6 +97,8 @@ export default function RootLayout({
         <body className="min-h-full flex flex-col font-sans">
           {/* T-033: silent post-signin merge of the anon_id trail */}
           <AnonymousMergeBridge />
+          {/* T-097: browser-reported page views — the real-visitor count */}
+          <PageViewTracker />
           {/*
             T-071 feedback primitives. ConfirmDialogProvider exposes
             useConfirm() to anything below it; Toaster renders sonner

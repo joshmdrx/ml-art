@@ -251,6 +251,45 @@ async fn events_endpoint_fans_out_allowed_names(pool: PgPool) {
     assert_eq!(count_event_log_rows(&pool, "inquiry_started").await, 1);
 }
 
+// T-097 — the browser's page view is accepted, and the visitor's UA
+// forwarded by the web server lands in `context` instead of `node`.
+#[sqlx::test(migrator = "MIGRATOR", fixtures("seed"))]
+async fn events_endpoint_accepts_page_viewed_with_visitor_context(pool: PgPool) {
+    use axum::{body::Body, http::Request};
+    use tower::ServiceExt;
+
+    let app = app_with_postgres_jobs(pool.clone());
+    let body = serde_json::json!({
+        "events": [{ "name": "page_viewed", "properties": { "path": "/artworks/x" } }],
+    })
+    .to_string();
+    let resp = app
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/v1/events")
+                .header("content-type", "application/json")
+                .header("user-agent", "node")
+                .header("x-client-user-agent", "Mozilla/5.0 (Macintosh)")
+                .header("x-client-ip", "203.0.113.7")
+                .body(Body::from(body))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 202);
+
+    let (ua, ip): (Option<String>, Option<String>) = sqlx::query_as(
+        "SELECT payload->'context'->>'user_agent', payload->'context'->>'ip'
+         FROM jobs WHERE kind = 'event_log' AND payload->>'name' = 'page_viewed'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(ua.as_deref(), Some("Mozilla/5.0 (Macintosh)"));
+    assert_eq!(ip.as_deref(), Some("203.0.113.7"));
+}
+
 #[sqlx::test(migrator = "MIGRATOR", fixtures("seed"))]
 async fn events_endpoint_rejects_server_only_names(pool: PgPool) {
     // `artwork_saved` is a server-side-only event; allowing the

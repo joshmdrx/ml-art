@@ -45,7 +45,12 @@ const MAX_BATCH: usize = 50;
 /// Names not in this set 400. Add deliberately — accepting an event
 /// from the client is a trust statement that no server signal could
 /// have given us the same data.
-const CLIENT_ALLOWED: &[EventName] = &[EventName::ModifierApplied, EventName::InquiryStarted];
+const CLIENT_ALLOWED: &[EventName] = &[
+    EventName::ModifierApplied,
+    EventName::InquiryStarted,
+    // T-097 — the browser-reported page view (real-visitor count).
+    EventName::PageViewed,
+];
 
 #[derive(Debug, Deserialize)]
 pub struct ClientEvent {

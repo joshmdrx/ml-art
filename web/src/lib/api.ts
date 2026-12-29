@@ -627,7 +627,7 @@ async function apiFetch(
 ): Promise<Response> {
   // Lazy import so this module stays usable from non-Next test environments
   // (Vitest unit tests for the formatters etc.).
-  const { cookies } = await import("next/headers");
+  const { cookies, headers: requestHeaders } = await import("next/headers");
   const { auth } = await import("@clerk/nextjs/server");
   const { ANON_COOKIE_NAME, verifyAnonId } = await import("./anonId");
 
@@ -645,6 +645,20 @@ async function apiFetch(
     // `cookies()` throws outside a request context — that's fine, just
     // skip the header. Happens when this is called from a non-request
     // boundary (e.g. during build prerender).
+  }
+
+  // T-097 — the visitor's user-agent + IP. This fetch goes out as
+  // `node` from the web Lambda's IP, so without these the API records
+  // every event as coming from us (bots and people look identical).
+  // Read by `core::events::extract_request_context`.
+  try {
+    const incoming = await requestHeaders();
+    const ua = incoming.get("user-agent");
+    if (ua) headers.set("X-Client-User-Agent", ua);
+    const ip = incoming.get("x-forwarded-for")?.split(",")[0]?.trim();
+    if (ip) headers.set("X-Client-IP", ip);
+  } catch {
+    // Outside a request context (build prerender) — nothing to forward.
   }
 
   // Clerk session JWT

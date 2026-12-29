@@ -91,6 +91,13 @@ pub enum EventName {
     /// T-055's taste-vector SQL JOIN expects, so calibration picks
     /// feed straight into the user's taste vector at weight 2.0.
     CalibrationPick,
+    /// T-097 — client-side, the real-visitor signal. Fired by the
+    /// browser (`PageViewTracker`) once a page has been visible for a
+    /// few seconds, so it needs JavaScript and a visible tab: bots that
+    /// fetch HTML never send it, unlike the server-side `*_viewed`
+    /// events above (emitted by every SSR render, crawlers included).
+    /// `properties`: `{path}` — path only, tokens redacted client-side.
+    PageViewed,
 }
 
 impl EventName {
@@ -112,6 +119,7 @@ impl EventName {
             EventName::ArtistFollowed => "artist_followed",
             EventName::ArtistUnfollowed => "artist_unfollowed",
             EventName::CalibrationPick => "calibration_pick",
+            EventName::PageViewed => "page_viewed",
         }
     }
 }
@@ -119,28 +127,47 @@ impl EventName {
 /// Extract the request-context fields we attach to every event:
 /// client IP and user-agent. Both are PII (see the module docs).
 ///
-/// The IP comes from `X-Forwarded-For` — CloudFront sets this with the
-/// client's true IP as the leftmost entry. `axum::extract::ConnectInfo`
-/// would give the proxy's IP, which is useless for our purposes.
+/// Most API traffic is the web server (Next.js SSR) calling on a
+/// visitor's behalf, so the request's own `User-Agent` is `node` and
+/// its IP is the web Lambda's. T-097: the web server forwards the
+/// visitor's values as [`CLIENT_IP_HEADER`] / [`CLIENT_UA_HEADER`], and
+/// those win when present. They're self-reported — as spoofable as
+/// `X-Forwarded-For`, which is fine for analytics and forensic context
+/// but not for any security decision.
+///
+/// Otherwise the IP comes from `X-Forwarded-For` — CloudFront sets this
+/// with the client's true IP as the leftmost entry.
+/// `axum::extract::ConnectInfo` would give the proxy's IP, which is
+/// useless for our purposes.
 ///
 /// Empty / unset → JSON null in the field, not absent — keeps the
 /// `context` shape stable across rows for downstream queries.
 pub fn extract_request_context(headers: &HeaderMap) -> Value {
-    let ip = headers
-        .get("x-forwarded-for")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|s| s.split(',').next())
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
-    let user_agent = headers
-        .get("user-agent")
-        .and_then(|v| v.to_str().ok())
-        .filter(|s| !s.is_empty());
+    let header = |name: &str| {
+        headers
+            .get(name)
+            .and_then(|v| v.to_str().ok())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+    };
+    let ip = header(CLIENT_IP_HEADER).or_else(|| {
+        header("x-forwarded-for")
+            .and_then(|s| s.split(',').next())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+    });
+    let user_agent = header(CLIENT_UA_HEADER).or_else(|| header("user-agent"));
     serde_json::json!({
         "ip": ip,
         "user_agent": user_agent,
     })
 }
+
+/// Visitor IP forwarded by the web server (T-097). Must match
+/// `web/src/lib/api.ts::apiFetch`.
+pub const CLIENT_IP_HEADER: &str = "x-client-ip";
+/// Visitor user-agent forwarded by the web server (T-097).
+pub const CLIENT_UA_HEADER: &str = "x-client-user-agent";
 
 /// Build a `JobEvent::EventLog` ready for enqueue. Saves callers from
 /// repeating the struct-literal shape; centralises any future
@@ -240,6 +267,8 @@ mod tests {
             EventName::NeighborhoodViewed,
             EventName::ArtistFollowed,
             EventName::ArtistUnfollowed,
+            EventName::CalibrationPick,
+            EventName::PageViewed,
         ] {
             // serde produces "\"snake_case\""; trim the quotes.
             let serde_form = serde_json::to_string(&n).unwrap();
@@ -259,6 +288,35 @@ mod tests {
         let ctx = extract_request_context(&h);
         assert_eq!(ctx["ip"], "203.0.113.4");
         assert_eq!(ctx["user_agent"], "Mozilla/5.0");
+    }
+
+    #[test]
+    fn extract_request_context_prefers_forwarded_visitor_headers() {
+        // T-097 — the web server calls the API as `node` from its own
+        // IP; the visitor's values ride in the x-client-* headers.
+        let mut h = HeaderMap::new();
+        h.insert("x-forwarded-for", HeaderValue::from_static("3.3.3.3"));
+        h.insert("user-agent", HeaderValue::from_static("node"));
+        h.insert(CLIENT_IP_HEADER, HeaderValue::from_static(" 203.0.113.9 "));
+        h.insert(
+            CLIENT_UA_HEADER,
+            HeaderValue::from_static("Mozilla/5.0 (iPhone)"),
+        );
+        let ctx = extract_request_context(&h);
+        assert_eq!(ctx["ip"], "203.0.113.9");
+        assert_eq!(ctx["user_agent"], "Mozilla/5.0 (iPhone)");
+    }
+
+    #[test]
+    fn extract_request_context_ignores_empty_visitor_headers() {
+        let mut h = HeaderMap::new();
+        h.insert("x-forwarded-for", HeaderValue::from_static("3.3.3.3"));
+        h.insert("user-agent", HeaderValue::from_static("node"));
+        h.insert(CLIENT_IP_HEADER, HeaderValue::from_static(""));
+        h.insert(CLIENT_UA_HEADER, HeaderValue::from_static(""));
+        let ctx = extract_request_context(&h);
+        assert_eq!(ctx["ip"], "3.3.3.3");
+        assert_eq!(ctx["user_agent"], "node");
     }
 
     #[test]

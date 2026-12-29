@@ -3,6 +3,32 @@
 Engineering-facing log of what shipped, in date order. Strategic / architectural
 rationale lives in `decisions.md`.
 
+## 2026-12-29 — T-097: Count real visitors
+
+Every view was recorded with user-agent `node` from the web Lambda's IP
+(the web server calls the API on the visitor's behalf), so bots and
+people looked identical and the `*_viewed` counts were mostly crawlers.
+Now:
+- `apiFetch` forwards the visitor's UA + IP as `X-Client-User-Agent` /
+  `X-Client-IP`; `core::events::extract_request_context` prefers them.
+  Events (and policy-acceptance records) carry the real browser, and the
+  existing crawler filter drops declared bots.
+- New client event `page_viewed` (`PageViewTracker` in the root layout):
+  sent once per page after 3s continuously visible. Needs JavaScript and
+  a visible tab, so HTML fetchers and most scrapers never send it. Path
+  only, secret tokens redacted.
+- `scripts/visitors.sh`: visitors per day, top pages, returning visitors.
+
+## 2026-12-29 — T-092: Hosting-provider IPs (count mode first)
+
+~110 cloud-hosted IPs sent ~80% of allowed requests over Christmas,
+with current Chrome UAs and full browser headers. New WAF rule
+`BlockHostingProviders` (AWS `AnonymousIpList` managed group, declared
+crawlers / link previews scoped out). `HostingProviderIPList` starts in
+count mode to confirm from the logs that no real browsers match (e.g.
+iCloud Private Relay) before it blocks; `AnonymousIPList` (VPNs) only
+ever counts.
+
 ## 2026-12-16 — T-094: Wait for a waking Neon instead of erroring
 
 With the lazy pool, the first query after Neon scales to zero waits for

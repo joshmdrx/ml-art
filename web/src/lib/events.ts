@@ -35,7 +35,7 @@ import { reportError } from "@/lib/reportError";
 /** Mirrors the server-side `EventName` snake_case discriminator. Only
  *  the two client-allowed names are typed here; adding a name requires
  *  flipping both the server allowlist AND adding it to this union. */
-export type ClientEventName = "modifier_applied" | "inquiry_started";
+export type ClientEventName = "modifier_applied" | "inquiry_started" | "page_viewed";
 
 interface QueuedEvent {
   name: ClientEventName;

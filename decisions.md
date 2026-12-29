@@ -1951,3 +1951,17 @@ Two distinct failures, only loosely related to the bill:
 
 **Reversibility:** High. Additive columns; dropping them restores shop-always-wins.
 
+
+---
+
+## 2026-12-29 — Count visitors from the browser, not the server (T-097)
+
+**Context:** The `events` table was the only usage measure, and it was useless for "did anyone visit": every `artwork_viewed` / `artist_viewed` row came from the web server's SSR fetch, recorded with user-agent `node` and the web Lambda's IP. Bots and people looked identical, the crawler filter in `events::emit` never fired, and the counts (~10k artwork views in two weeks) were almost all scrapers. Policy-acceptance records had the same problem.
+
+**Decided:** Two changes. (1) The web server forwards the visitor's user-agent and IP to the API (`X-Client-User-Agent`, `X-Client-IP`), and `extract_request_context` prefers them, so every event and acceptance carries the real browser. (2) A browser-sent `page_viewed` event, fired once per page after 3 seconds continuously visible, is the visitor metric (`scripts/visitors.sh`). The server-side `*_viewed` events stay: personalisation reads them.
+
+**Alternatives:** A third-party analytics script (Plausible, GA): more features, but another processor in the privacy policy, a cookie-banner question, and still fooled by headless browsers. Filtering the server events by IP reputation after the fact (no IP was recorded). Counting `/_next/static` loads in the WAF logs (3-day retention, no per-visitor identity).
+
+**Why:** Needs JavaScript and a visible tab for a few seconds, which crawlers and most scrapers don't do; uses the anon_id cookie we already set, so no new tracking or consent surface. The forwarded headers are self-reported (as spoofable as `X-Forwarded-For`): fine for analytics and forensic context, not for security decisions.
+
+**Reversibility:** High. Remove `PageViewTracker` from the layout and the two headers from `apiFetch`.
