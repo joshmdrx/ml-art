@@ -27,7 +27,8 @@ with current Chrome UAs and full browser headers. New WAF rule
 crawlers / link previews scoped out). `HostingProviderIPList` starts in
 count mode to confirm from the logs that no real browsers match (e.g.
 iCloud Private Relay) before it blocks; `AnonymousIPList` (VPNs) only
-ever counts.
+ever counts. 30 Dec: the count day showed only scrapers and probes
+(866 requests, 104 IPs), so it now blocks.
 
 ## 2026-12-16 — T-094: Wait for a waking Neon instead of erroring
 

@@ -1009,10 +1009,13 @@ resource "aws_wafv2_web_acl" "web" {
   # AnonymousIPList (VPNs, Tor, proxies) only counts — real visitors use
   # VPNs.
   #
-  # ROLLOUT: HostingProviderIPList is in count mode first, to check from
-  # the WAF logs (label awswaf:managed:aws:anonymous-ip-list:
-  # HostingProviderIPList) that no real browsers match — e.g. iCloud
-  # Private Relay egress. Remove its override to start blocking.
+  # ROLLOUT: HostingProviderIPList ran in count mode 29–30 Dec first.
+  # 866 matching requests from 104 IPs in 24h: a dozen headless
+  # scrapers (Google Cloud, Tencent, Alibaba) walking 25–131 pages each,
+  # plus one-shot robots.txt / config probes. No Safari or iCloud
+  # Private Relay traffic, no link-preview bots. Blocking since 30 Dec.
+  # To go back to counting, re-add a count override for
+  # HostingProviderIPList below.
   rule {
     name     = "BlockHostingProviders"
     priority = 9
@@ -1028,12 +1031,6 @@ resource "aws_wafv2_web_acl" "web" {
 
         rule_action_override {
           name = "AnonymousIPList"
-          action_to_use {
-            count {}
-          }
-        }
-        rule_action_override {
-          name = "HostingProviderIPList"
           action_to_use {
             count {}
           }
