@@ -1965,3 +1965,5 @@ Two distinct failures, only loosely related to the bill:
 **Why:** Needs JavaScript and a visible tab for a few seconds, which crawlers and most scrapers don't do; uses the anon_id cookie we already set, so no new tracking or consent surface. The forwarded headers are self-reported (as spoofable as `X-Forwarded-For`): fine for analytics and forensic context, not for security decisions.
 
 **Reversibility:** High. Remove `PageViewTracker` from the layout and the two headers from `apiFetch`.
+
+**Update 2026-12-30:** The first day's count was mostly single homepage views from headless browsers that waited out the 3 seconds. A page view now also needs one user-driven input (wheel, touch, pointer or key) at some point in the page load. That drops visitors who land and read without touching anything, which we accept: an undercount of people is more useful than a count dominated by bots.

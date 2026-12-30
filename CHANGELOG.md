@@ -16,7 +16,9 @@ Now:
 - New client event `page_viewed` (`PageViewTracker` in the root layout):
   sent once per page after 3s continuously visible. Needs JavaScript and
   a visible tab, so HTML fetchers and most scrapers never send it. Path
-  only, secret tokens redacted.
+  only, secret tokens redacted. 30 Dec: also needs a scroll, tap, click
+  or key press (once per page load), because headless browsers that
+  load the homepage and wait were passing the dwell alone.
 - `scripts/visitors.sh`: visitors per day, top pages, returning visitors.
 
 ## 2026-12-29 — T-092: Hosting-provider IPs (count mode first)
